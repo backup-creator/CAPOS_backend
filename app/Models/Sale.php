@@ -17,6 +17,12 @@ class Sale extends Model
         'order_type', 'table_label',
         'customer_id', 'loyalty_discount_php', 'loyalty_balance_after', 'loyalty_stamps_earned',
         'loyalty_stamps_redeemed', 'loyalty_stamps_required',
+        'store_id', 'client_sale_id', 'tax_regime', 'gross_centavos',
+        'line_discount_centavos', 'allocated_cart_discount_centavos',
+        'sc_pwd_discount_centavos', 'vat_exempt_centavos', 'vat_amount_centavos',
+        'net_centavos', 'sc_pwd_id', 'sc_pwd_name',
+        'discount_authorized_by_user_id', 'discount_authorized_by_role', 'discount_reason',
+        'void_authorized_by_user_id', 'void_authorized_by_role', 'receipt_json',
     ];
 
     protected function casts(): array
@@ -30,6 +36,10 @@ class Sale extends Model
             'inventory_restored' => 'boolean', 'voided_on_prior_shift' => 'boolean',
             'loyalty_balance_after' => 'integer', 'loyalty_stamps_earned' => 'integer',
             'loyalty_stamps_redeemed' => 'integer', 'loyalty_stamps_required' => 'integer',
+            'gross_centavos' => 'integer', 'line_discount_centavos' => 'integer',
+            'allocated_cart_discount_centavos' => 'integer', 'sc_pwd_discount_centavos' => 'integer',
+            'vat_exempt_centavos' => 'integer', 'vat_amount_centavos' => 'integer',
+            'net_centavos' => 'integer', 'receipt_json' => 'array',
             'sold_at' => 'datetime', 'voided_at' => 'datetime',
         ];
     }

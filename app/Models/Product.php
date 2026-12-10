@@ -14,6 +14,7 @@ class Product extends Model
         'category_id', 'name', 'sku', 'barcode', 'image_path', 'cost_price', 'selling_price', 'stock_qty',
         'low_stock_threshold', 'unit_name', 'purchase_unit_name', 'units_per_purchase', 'has_variants',
         'track_inventory', 'is_active', 'batch_number', 'expiry_date', 'wholesale_price', 'notes', 'tax_category',
+        'cost_price_centavos', 'reorder_level', 'is_sc_pwd_eligible',
     ];
 
     protected function casts(): array
@@ -29,6 +30,9 @@ class Product extends Model
             'track_inventory' => 'boolean',
             'is_active' => 'boolean',
             'expiry_date' => 'date:Y-m-d',
+            'cost_price_centavos' => 'integer',
+            'reorder_level' => 'decimal:4',
+            'is_sc_pwd_eligible' => 'boolean',
         ];
     }
 
