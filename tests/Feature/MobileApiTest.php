@@ -328,7 +328,7 @@ class MobileApiTest extends TestCase
                     'paid_at' => now()->toIso8601String(),
                 ]],
             ],
-        ])->assertOk()
+        ])->assertStatus(207)
             ->assertJsonCount(0, 'sales')
             ->assertJsonCount(1, 'errors');
 
@@ -568,7 +568,7 @@ class MobileApiTest extends TestCase
         $invalidBatchSale['sale_items'][0]['product_id'] = 999999999;
         $batch = $this->withMobileToken($token)->postJson('/api/v1/mobile/sales/sync', [
             'sales' => [$validBatchSale, $invalidBatchSale],
-        ])->assertOk()
+        ])->assertStatus(207)
             ->assertJsonCount(1, 'sales')
             ->assertJsonCount(1, 'errors')
             ->assertJsonPath('sales.0.client_sale_id', 'mobile-sale-two');

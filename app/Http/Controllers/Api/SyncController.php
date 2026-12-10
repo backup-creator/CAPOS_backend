@@ -11,9 +11,9 @@ use App\Models\InventoryLog;
 use App\Models\LoyaltyTransaction;
 use App\Models\Modifier;
 use App\Models\Payment;
+use App\Models\PosCartVoidLog;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\PosCartVoidLog;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
@@ -639,6 +639,13 @@ class SyncController extends Controller
             );
 
             $shift = Shift::where('uuid', $payload['shift_uuid'])->lockForUpdate()->firstOrFail();
+            if ($shift->status === 'closed'
+                && (bool) $shift->is_v15_immutable
+                && $shift->z_snapshot_json !== null) {
+                throw ValidationException::withMessages([
+                    'shift' => ['Open a shift before completing an online sale.'],
+                ]);
+            }
             if (! ($payload['offline_queued'] ?? true) && $shift->status !== 'open') {
                 throw ValidationException::withMessages(['shift' => ['Open a shift before completing an online sale.']]);
             }

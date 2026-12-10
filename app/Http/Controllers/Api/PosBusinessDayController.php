@@ -107,6 +107,16 @@ class PosBusinessDayController extends Controller
                 ]);
             }
 
+            $immutableClosedShifts = Shift::query()
+                ->where('business_day_id', $businessDay->id)
+                ->where('status', 'closed')
+                ->where('is_v15_immutable', true)
+                ->whereNotNull('z_snapshot_json')
+                ->exists();
+            if ($immutableClosedShifts) {
+                abort(409, 'V15 immutable closed shifts cannot be reopened or mutated.');
+            }
+
             $openShifts = Shift::query()
                 ->where('business_day_id', $businessDay->id)
                 ->where('status', 'open')

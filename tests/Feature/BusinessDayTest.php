@@ -343,7 +343,16 @@ class BusinessDayTest extends TestCase
             'reason' => 'Correcting a finalized day',
         ])->assertForbidden();
 
-        $shift->update(['status' => 'open']);
+        Shift::create([
+            'uuid' => (string) Str::uuid(),
+            'cashier_id' => $cashier->id,
+            'business_day_id' => $businessDay->id,
+            'opened_at' => now(),
+            'opening_cash' => 0,
+            'expected_cash' => 0,
+            'status' => 'open',
+            'is_v15_immutable' => true,
+        ]);
         $this->actingAs($admin)->postJson('/api/pos/business-day/reopen', [
             'pin' => '123456',
             'reason' => 'Correcting a finalized day',

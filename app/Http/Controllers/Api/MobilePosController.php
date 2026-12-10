@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Tenant;
+use App\Services\Accounting\ZSnapshotBuilder;
 use App\Services\EntitlementService;
 use App\Services\LoyaltyService;
 use App\Services\PosPinService;
@@ -13,11 +14,15 @@ use Illuminate\Http\Request;
 
 class MobilePosController extends Controller
 {
-    public function endShift(Request $request, PosShiftController $shifts, PosPinService $pins): JsonResponse
-    {
+    public function endShift(
+        Request $request,
+        PosShiftController $shifts,
+        PosPinService $pins,
+        ZSnapshotBuilder $snapshotBuilder,
+    ): JsonResponse {
         $data = $request->validate(['shift_uuid' => ['required', 'string', 'max:255']]);
 
-        return $shifts->end($request, $data['shift_uuid'], $pins);
+        return $shifts->end($request, $data['shift_uuid'], $pins, $snapshotBuilder);
     }
 
     public function loyaltyCustomers(

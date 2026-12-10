@@ -87,10 +87,10 @@
     "B_largest_remainder_cart_discount": [
       {
         "name": "line_base_tie_break_favors_ascending_line_index",
-        "discount_centavos": 5,
+        "discount_centavos": 2,
         "line_bases_centavos": [1, 1, 1],
-        "expected_allocations_centavos": [2, 2, 1],
-        "expected_sum_centavos": 5
+        "expected_allocations_centavos": [1, 1, 0],
+        "expected_sum_centavos": 2
       },
       {
         "name": "uneven_bases_largest_remainder",

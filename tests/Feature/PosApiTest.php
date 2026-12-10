@@ -358,6 +358,7 @@ class PosApiTest extends TestCase
             'closed_at' => now()->addMinute(),
             'actual_cash' => 120,
             'status' => 'closed',
+            'is_v15_immutable' => false,
         ]);
 
         app(TenantContext::class)->set(null);

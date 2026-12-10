@@ -4,8 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BusinessDay;
+use App\Models\DrawerMovement;
 use App\Models\Shift;
+use App\Models\Store;
+use App\Models\StoreSetting;
+use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Accounting\Money;
+use App\Services\Accounting\ZSnapshotBuilder;
 use App\Services\PosPinService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 class PosShiftController extends Controller
 {
-    public function start(Request $request, PosPinService $pins): JsonResponse
+    public function start(Request $request, PosPinService $pins, Money $money): JsonResponse
     {
         $data = $request->validate([
             'uuid' => ['required', 'uuid'],
@@ -27,18 +33,60 @@ class PosShiftController extends Controller
             ],
             'opening_cash' => ['required', 'numeric', 'min:0'],
             'device_name' => ['nullable', 'string', 'max:255'],
+            'store_uuid' => ['nullable', 'uuid'],
         ]);
 
         $cashierId = (int) ($data['cashier_id'] ?? $request->user()->id);
         $this->authorizeCashierSelection($request->user(), $cashierId);
         $cashier = $this->requirePinMatch($pins, $data['pin'], $cashierId);
 
-        $shift = DB::transaction(function () use ($data, $cashier): Shift {
+        $store = Store::query()
+            ->where('tenant_id', $request->user()->tenant_id)
+            ->when($request->filled('store_uuid'), fn ($query) => $query->where('store_uuid', $request->string('store_uuid')->toString()))
+            ->orderBy('id')
+            ->first();
+        if (! $store) {
+            if (! $request->filled('store_uuid')) {
+                $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+                $settings = StoreSetting::query()->first();
+                $store = Store::create([
+                    'tenant_id' => $tenant->id,
+                    'store_uuid' => (string) $tenant->uuid,
+                    'name' => $tenant->name,
+                    'tax_regime' => $settings?->vat_registered ? 'VAT_REGISTERED' : 'NON_VAT',
+                    'vat_rate' => $settings?->vat_rate ?? 12,
+                    'vat_registered' => (bool) ($settings?->vat_registered ?? false),
+                    'allow_negative_stock' => (bool) ($settings?->allow_negative_stock ?? false),
+                    'require_pin_for_line_void' => (bool) ($settings?->require_pin_for_line_void ?? true),
+                ]);
+            }
+        }
+        if (! $store) {
+            abort(403, 'The store_uuid does not belong to the authenticated tenant.');
+        }
+
+        $shift = DB::transaction(function () use ($data, $cashier, $store, $money): Shift {
             $existing = Shift::query()->where('uuid', $data['uuid'])->lockForUpdate()->first();
             if ($existing) {
                 if ($existing->cashier_id !== $cashier->id || $existing->status !== 'open') {
                     throw ValidationException::withMessages(['shift' => ['This shift reference is already in use.']]);
                 }
+                DrawerMovement::query()->firstOrCreate([
+                    'store_uuid' => $store->store_uuid,
+                    'event_key' => 'shift:'.$existing->uuid.':opening_float',
+                ], [
+                    'store_id' => $store->id,
+                    'shift_id' => $existing->uuid,
+                    'movement_type' => 'OPENING_FLOAT',
+                    'amount_centavos' => (int) ($existing->opening_float_cents
+                        ?? $money->pesosToCentavos((string) $existing->opening_cash)),
+                    'source_type' => 'SHIFT',
+                    'source_id' => $existing->uuid,
+                    'authorized_by_user_id' => $cashier->id,
+                    'authorized_by_role' => $cashier->role,
+                    'reason' => 'Shift opening float',
+                    'created_at' => now(),
+                ]);
 
                 return $existing;
             }
@@ -59,8 +107,10 @@ class PosShiftController extends Controller
                 throw ValidationException::withMessages(['shift' => ['This team member already has an open shift.']]);
             }
 
+            $openingCentavos = $money->pesosToCentavos((string) $data['opening_cash']);
             $shift = Shift::create([
                 'uuid' => $data['uuid'],
+                'store_id' => $store->id,
                 'cashier_id' => $cashier->id,
                 'business_day_id' => $businessDay->id,
                 'device_name' => $data['device_name'] ?? null,
@@ -68,8 +118,25 @@ class PosShiftController extends Controller
                 'opening_cash' => $data['opening_cash'],
                 'expected_cash' => $data['opening_cash'],
                 'status' => 'open',
+                'opening_float_cents' => $openingCentavos,
+                'opening_float_event_key' => 'shift:'.$data['uuid'].':opening_float',
+                'is_v15_immutable' => true,
             ]);
             $businessDay->increment('opening_float_total', (float) $data['opening_cash']);
+            DrawerMovement::create([
+                'store_id' => $store->id,
+                'store_uuid' => $store->store_uuid,
+                'shift_id' => $shift->uuid,
+                'event_key' => 'shift:'.$shift->uuid.':opening_float',
+                'movement_type' => 'OPENING_FLOAT',
+                'amount_centavos' => $openingCentavos,
+                'source_type' => 'SHIFT',
+                'source_id' => $shift->uuid,
+                'authorized_by_user_id' => $cashier->id,
+                'authorized_by_role' => $cashier->role,
+                'reason' => 'Shift opening float',
+                'created_at' => now(),
+            ]);
 
             return $shift->refresh();
         });
@@ -77,7 +144,7 @@ class PosShiftController extends Controller
         return response()->json(['shift' => $this->shiftPayload($shift)], 201);
     }
 
-    public function end(Request $request, string $uuid, PosPinService $pins): JsonResponse
+    public function end(Request $request, string $uuid, PosPinService $pins, ZSnapshotBuilder $snapshotBuilder): JsonResponse
     {
         $data = $request->validate([
             'pin' => ['required', 'digits_between:4,6'],
@@ -89,7 +156,7 @@ class PosShiftController extends Controller
             'actual_cash' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $shift = DB::transaction(function () use ($request, $data, $pins, $uuid): Shift {
+        $shift = DB::transaction(function () use ($request, $data, $pins, $uuid, $snapshotBuilder): Shift {
             $shift = Shift::query()->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
             if ($shift->status === 'closed') {
                 throw ValidationException::withMessages(['shift' => ['This shift is already closed.']]);
@@ -104,14 +171,59 @@ class PosShiftController extends Controller
                 abort(403);
             }
 
-            $expectedCash = (float) $shift->opening_cash + (float) $shift->total_cash_sales
-                + (float) $shift->total_cash_in - (float) $shift->total_cash_out;
+            $openingCentavos = (int) ($shift->opening_float_cents
+                ?? app(Money::class)->pesosToCentavos((string) $shift->opening_cash));
+            $drawerMovements = DrawerMovement::query()->where('shift_id', $shift->uuid)->get();
+            $expectedCash = (int) $drawerMovements->sum('amount_centavos');
+            $countedCash = app(Money::class)->pesosToCentavos((string) $data['actual_cash']);
+            $completedSales = $shift->sales()->where('status', 'completed')->get();
+            $voidedSales = $shift->sales()->where('status', 'voided')->get();
+            $completedCentavos = (int) $completedSales->sum(
+                fn ($sale): int => (int) ($sale->net_centavos ?? app(Money::class)->pesosToCentavos((string) $sale->grand_total)),
+            );
+            $cashSalesCentavos = (int) $completedSales
+                ->flatMap(fn ($sale) => $sale->payments)
+                ->where('method', 'cash')
+                ->sum(fn ($payment): int => (int) ($payment->applied_centavos
+                    ?? app(Money::class)->pesosToCentavos((string) $payment->amount)));
+            $gcashSalesCentavos = (int) $completedSales
+                ->flatMap(fn ($sale) => $sale->payments)
+                ->where('method', 'gcash')
+                ->sum(fn ($payment): int => (int) ($payment->applied_centavos
+                    ?? app(Money::class)->pesosToCentavos((string) $payment->amount)));
+            $mayaSalesCentavos = (int) $completedSales
+                ->flatMap(fn ($sale) => $sale->payments)
+                ->where('method', 'maya')
+                ->sum(fn ($payment): int => (int) ($payment->applied_centavos
+                    ?? app(Money::class)->pesosToCentavos((string) $payment->amount)));
+            $snapshot = $snapshotBuilder->build(
+                $shift,
+                $completedSales->count(),
+                $completedCentavos,
+                $voidedSales->count(),
+                (int) $voidedSales->sum(fn ($sale): int => (int) ($sale->net_centavos
+                    ?? app(Money::class)->pesosToCentavos((string) $sale->grand_total))),
+                $cashSalesCentavos,
+                $gcashSalesCentavos,
+                $mayaSalesCentavos,
+                (string) ($completedSales->first()?->tax_regime ?? 'NON_VAT'),
+                (int) $completedSales->sum(fn ($sale): int => (int) ($sale->taxable_sales_total ? app(Money::class)->pesosToCentavos((string) $sale->taxable_sales_total) : 0)),
+                (int) $completedSales->sum(fn ($sale): int => (int) ($sale->vat_exempt_sales_total ? app(Money::class)->pesosToCentavos((string) $sale->vat_exempt_sales_total) : 0)),
+                (int) $completedSales->sum(fn ($sale): int => (int) ($sale->zero_rated_sales_total ? app(Money::class)->pesosToCentavos((string) $sale->zero_rated_sales_total) : 0)),
+                (int) $completedSales->sum(fn ($sale): int => (int) ($sale->vat_amount ? app(Money::class)->pesosToCentavos((string) $sale->vat_amount) : 0)),
+                (int) $completedSales->sum(fn ($sale): int => (int) ($sale->senior_pwd_discount_amount ? app(Money::class)->pesosToCentavos((string) $sale->senior_pwd_discount_amount) : 0)),
+                false,
+                $countedCash,
+                $expectedCash,
+            );
             $shift->update([
                 'closed_at' => now(),
                 'actual_cash' => $data['actual_cash'],
-                'expected_cash' => $expectedCash,
-                'short_over' => (float) $data['actual_cash'] - $expectedCash,
+                'expected_cash' => app(Money::class)->centavosToPesos($expectedCash),
+                'short_over' => app(Money::class)->centavosToPesos($countedCash - $expectedCash),
                 'status' => 'closed',
+                'z_snapshot_json' => $snapshot,
+                'is_v15_immutable' => true,
             ]);
 
             return $shift->refresh();

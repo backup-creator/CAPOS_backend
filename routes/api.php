@@ -3,7 +3,10 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\MobileBootstrapController;
+use App\Http\Controllers\Api\MobilePettyCashController;
+use App\Http\Controllers\Api\MobilePointsLoyaltyController;
 use App\Http\Controllers\Api\MobilePosController;
+use App\Http\Controllers\Api\MobileRefundController;
 use App\Http\Controllers\Api\MobileSalesController;
 use App\Http\Controllers\Api\PosBusinessDayController;
 use App\Http\Controllers\Api\PosPinController;
@@ -70,6 +73,12 @@ Route::prefix('v1/mobile')->group(function () {
                 ->middleware('throttle:10,1');
 
             Route::post('/sales/sync', [MobileSalesController::class, 'sync'])
+                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+            Route::post('/refunds/sync', [MobileRefundController::class, 'sync'])
+                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+            Route::post('/drawer/petty-cash/sync', [MobilePettyCashController::class, 'sync'])
+                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+            Route::post('/loyalty/points/sync', [MobilePointsLoyaltyController::class, 'sync'])
                 ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
             Route::get('/sales/{sale}/receipt', [MobileSalesController::class, 'receipt'])
                 ->middleware('throttle:60,1');

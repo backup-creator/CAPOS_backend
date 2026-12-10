@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\InventoryLog;
 use App\Models\Product;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\BusinessDayReadingService;
@@ -31,7 +32,18 @@ class MobileBootstrapController extends Controller
     ): JsonResponse {
         $user = $request->user();
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
+        $store = Store::query()
+            ->where('tenant_id', $tenant->id)
+            ->when($request->filled('store_uuid'), fn ($query) => $query->where('store_uuid', $request->string('store_uuid')->toString()))
+            ->orderBy('id')
+            ->first();
         $identity = $payloads->identity($user, $tenant, $entitlements);
+        $identity['store_settings'] = [
+            ...$identity['store_settings'],
+            'store_uuid' => $store?->store_uuid,
+            'tax_regime' => $store?->tax_regime
+                ?? ($identity['store_settings']['vat_registered'] ?? false ? 'VAT_REGISTERED' : 'NON_VAT'),
+        ];
         $availableModules = $identity['entitlements']['available_modules'];
         $hasLoyaltyEntitlement = in_array('loyalty', $availableModules, true);
         $loyaltyProgram = $hasLoyaltyEntitlement
