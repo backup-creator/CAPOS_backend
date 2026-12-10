@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: bcmath, gd, intl, pdo_sqlite
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: cp .env.example .env
+      - run: php artisan key:generate
+      - run: mkdir -p database && touch database/database.sqlite
+      - name: Migrate and seed
+        run: php artisan migrate:fresh --seed --force
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: database/database.sqlite
+          APP_ENV: testing
+      - name: Test
+        run: php artisan test
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: database/database.sqlite
+          APP_ENV: testing
+      - run: php artisan filament:cache-components
+      - run: php artisan icons:cache
+      - run: vendor/bin/pint --test app/Http/Controllers/Api/ShiftSummaryController.php app/Http/Controllers/PlatformAdminController.php database/seeders/DatabaseSeeder.php tests/Feature/PosApiTest.php
+      - run: npm run build
+      - run: composer audit --no-interaction

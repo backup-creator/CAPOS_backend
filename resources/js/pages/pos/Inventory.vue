@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import AppLayout from '@/layouts/AppLayout.vue';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import { computed } from 'vue';
+
+type Product = { id: number; name: string; stock_qty: string | number; unit_name: string; purchase_unit_name: string | null; units_per_purchase: string };
+type Log = { id: number; product: Product | null; user: { name: string } | null; type: string; qty_change: string; qty_after: string; notes: string | null; batch_number: string | null; expiry_date: string | null; created_at: string };
+type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
+const props = defineProps<{ products: Product[]; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
+const hasExpiry = props.enabledModules.includes('specialty_expiry');
+const negativeStockProducts = computed(() => props.products.filter((product) => Number(product.stock_qty) < 0));
+const receive = useForm({ product_id: '' as number | '', quantity: 1, purchase_unit: false, batch_number: '', expiry_date: '', notes: '' });
+const adjust = useForm({ product_id: '' as number | '', type: 'adjustment', quantity: 1, direction: 'out', notes: '' });
+const filter = useForm({ product_id: props.filters.product_id || '', type: props.filters.type || '', from: props.filters.from || '', to: props.filters.to || '' });
+function applyFilters() { router.get('/inventory', filter.data(), { preserveState: true, replace: true }); }
+</script>
+
+<template>
+    <Head title="Inventory" />
+    <AppLayout :breadcrumbs="[{ title: 'Inventory', href: '/inventory' }]">
+        <main class="space-y-6 p-4 md:p-6">
+            <header><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Receive stock, record adjustments, and review the audit trail.</p></header>
+            <section v-if="negativeStockProducts.length" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950" aria-labelledby="negative-stock-title">
+                <h2 id="negative-stock-title" class="font-semibold">Negative stock to reconcile</h2>
+                <p class="mt-1 text-sm">These items were sold while the store allowed overselling. Receive deliveries or adjust stock after reconciling physical inventory.</p>
+                <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <li v-for="product in negativeStockProducts" :key="product.id" class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/70 p-3 text-sm">
+                        <span class="font-medium">{{ product.name }}</span><strong class="tabular-nums">{{ product.stock_qty }} {{ product.unit_name }}</strong>
+                    </li>
+                </ul>
+            </section>
+            <section class="grid gap-6 lg:grid-cols-2">
+                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="receive.post('/inventory/stock-in', { onSuccess: () => receive.reset() })">
+                    <h2 class="font-semibold">Stock in</h2>
+                    <p v-if="!products.length" class="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">Add a product before receiving stock. <a href="/products" class="font-medium underline">Go to products</a></p>
+                    <label class="grid gap-1 text-sm">Product<select v-model="receive.product_id" required :disabled="!products.length" class="min-h-11 rounded-md border bg-background px-3"><option value="">Select a product</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} ({{ product.stock_qty }} {{ product.unit_name }})</option></select></label>
+                    <label class="grid gap-1 text-sm">Quantity<input v-model.number="receive.quantity" type="number" min="0.01" step="0.01" required class="min-h-11 rounded-md border bg-background px-3"></label>
+                    <label v-if="products.find(item => item.id === Number(receive.product_id))?.purchase_unit_name" class="flex items-center gap-2 text-sm"><input v-model="receive.purchase_unit" type="checkbox"> Quantity is in purchase units ({{ products.find(item => item.id === Number(receive.product_id))?.purchase_unit_name }}; {{ products.find(item => item.id === Number(receive.product_id))?.units_per_purchase }} per unit)</label>
+                    <template v-if="hasExpiry">
+                        <label class="grid gap-1 text-sm">Batch number<input v-model="receive.batch_number" maxlength="255" class="min-h-11 rounded-md border bg-background px-3"></label>
+                        <label class="grid gap-1 text-sm">Expiry date<input v-model="receive.expiry_date" type="date" class="min-h-11 rounded-md border bg-background px-3"></label>
+                    </template>
+                    <label class="grid gap-1 text-sm">Notes<input v-model="receive.notes" class="min-h-11 rounded-md border bg-background px-3"></label>
+                    <p v-if="Object.keys(receive.errors).length" class="text-sm text-destructive">Check the selected product and quantity, then try again.</p>
+                    <button class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" :disabled="receive.processing || !products.length">Receive stock</button>
+                </form>
+
+                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="adjust.post('/inventory/adjust', { onSuccess: () => adjust.reset() })">
+                    <h2 class="font-semibold">Adjustment / spoilage</h2>
+                    <label class="grid gap-1 text-sm">Product<select v-model="adjust.product_id" required :disabled="!products.length" class="min-h-11 rounded-md border bg-background px-3"><option value="">Select a product</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} ({{ product.stock_qty }} {{ product.unit_name }})</option></select></label>
+                    <label class="grid gap-1 text-sm">Movement type<select v-model="adjust.type" class="min-h-11 rounded-md border bg-background px-3"><option value="adjustment">Stock adjustment</option><option value="spoilage">Spoilage</option></select></label>
+                    <label v-if="adjust.type === 'adjustment'" class="grid gap-1 text-sm">Direction<select v-model="adjust.direction" class="min-h-11 rounded-md border bg-background px-3"><option value="in">Increase</option><option value="out">Decrease</option></select></label>
+                    <label class="grid gap-1 text-sm">Quantity<input v-model.number="adjust.quantity" type="number" min="0.01" step="0.01" required class="min-h-11 rounded-md border bg-background px-3"></label>
+                    <label class="grid gap-1 text-sm">Reason (required)<input v-model="adjust.notes" required class="min-h-11 rounded-md border bg-background px-3"></label>
+                    <p v-if="Object.keys(adjust.errors).length" class="text-sm text-destructive">Check the quantity and reason. Stock cannot be reduced below zero.</p>
+                    <button class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" :disabled="adjust.processing || !products.length">Save movement</button>
+                </form>
+            </section>
+
+            <section class="space-y-4 rounded-xl border bg-card p-5">
+                <h2 class="font-semibold">Inventory movement log</h2>
+                <form class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" @submit.prevent="applyFilters">
+                    <select v-model="filter.product_id" class="rounded-md border bg-background px-3 py-2 text-sm"><option value="">All products</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }}</option></select>
+                    <select v-model="filter.type" class="rounded-md border bg-background px-3 py-2 text-sm"><option value="">All movement types</option><option v-for="type in ['stock_in', 'sale', 'void_return', 'void_restore', 'adjustment', 'spoilage']" :key="type" :value="type">{{ type }}</option></select>
+                    <input v-model="filter.from" type="date" aria-label="From date" class="rounded-md border bg-background px-3 py-2 text-sm">
+                    <input v-model="filter.to" type="date" aria-label="To date" class="rounded-md border bg-background px-3 py-2 text-sm">
+                    <button class="rounded-md border px-4 py-2 text-sm">Filter</button>
+                </form>
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-[700px] text-left text-sm">
+                        <thead class="border-b text-muted-foreground"><tr><th class="py-2">Date</th><th>Product</th><th>Type</th><th>Change</th><th>Balance</th><th>User / Notes</th></tr></thead>
+                        <tbody class="divide-y">
+                            <tr v-for="log in logs.data" :key="log.id">
+                                <td class="py-3">{{ new Date(log.created_at).toLocaleString() }}</td><td>{{ log.product?.name || 'Archived product' }}</td><td>{{ log.type }}</td>
+                                <td :class="Number(log.qty_change) < 0 ? 'text-rose-700' : 'text-emerald-700'">{{ Number(log.qty_change) > 0 ? '+' : '' }}{{ log.qty_change }}</td>
+                                <td>{{ log.qty_after }}</td><td>{{ log.user?.name || 'System' }}<div v-if="log.batch_number || log.expiry_date" class="text-xs text-muted-foreground">Batch {{ log.batch_number || '—' }} · Expires {{ log.expiry_date || '—' }}</div><div class="text-xs text-muted-foreground">{{ log.notes || '—' }}</div></td>
+                            </tr>
+                            <tr v-if="!logs.data.length"><td colspan="6" class="py-8 text-center text-muted-foreground">No stock movements found. New receipts and adjustments will appear here.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <nav class="flex flex-wrap gap-2">
+                    <button v-for="link in logs.links" :key="link.label" :disabled="!link.url" class="rounded border px-3 py-1 text-sm disabled:opacity-40" :class="{ 'bg-primary text-primary-foreground': link.active }" @click="link.url && router.get(link.url)">{{ link.label.replace('&laquo;', '‹').replace('&raquo;', '›') }}</button>
+                </nav>
+            </section>
+        </main>
+    </AppLayout>
+</template>

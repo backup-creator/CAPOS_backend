@@ -1,0 +1,4 @@
+# Kitchen display and pickup queue
+Use large ticket cards arranged by New, Preparing, Ready, Completed; display order number, channel, table, elapsed time, item quantities, modifiers and notes. Highlight allergy notes only when provided. Group by station if configured. Use clear action buttons for permitted next transition, confirmation for cancellation and explicit undo only where backend supports it. Avoid drag-only interaction.
+Show last sync and stale connection warning; disable unsafe mutations when disconnected. Use polling fallback or existing authorized realtime channel. Reconcile concurrent updates and show who changed a ticket when available. Use configurable elapsed-time thresholds, not invented service promises.
+Public queue: large order numbers in Preparing and Ready columns, no names, phone numbers, payment details or staff controls. Support optional sound with visual equivalent. Test long queues, large text, empty state and reconnect.

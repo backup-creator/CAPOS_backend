@@ -1,0 +1,308 @@
+{
+  "schema_version": "v15",
+  "currency": "PHP",
+  "money_unit": "centavos",
+  "rounding": "nearest_centavo",
+  "vector_groups": {
+    "A_tax_sc_pwd": [
+      {
+        "name": "VAT_REGISTERED_12_percent_mixed_SC_PWD",
+        "tax_regime": "VAT_REGISTERED",
+        "vat_rate": "12.00",
+        "lines": [
+          {
+            "gross_centavos": 11200,
+            "is_sc_pwd_eligible": true,
+            "tax_category": "standard"
+          },
+          {
+            "gross_centavos": 5600,
+            "is_sc_pwd_eligible": false,
+            "tax_category": "standard"
+          }
+        ],
+        "expected": {
+          "taxable_sales_centavos": 5000,
+          "vat_exempt_sales_centavos": 8000,
+          "zero_rated_sales_centavos": 0,
+          "sc_pwd_discount_centavos": 2000,
+          "vat_amount_centavos": 600,
+          "total_centavos": 13600,
+          "accountant_review_required": false
+        }
+      },
+      {
+        "name": "NON_VAT_mixed_SC_PWD",
+        "tax_regime": "NON_VAT",
+        "vat_rate": "12.00",
+        "lines": [
+          {
+            "gross_centavos": 11200,
+            "is_sc_pwd_eligible": true,
+            "tax_category": "standard"
+          },
+          {
+            "gross_centavos": 5600,
+            "is_sc_pwd_eligible": false,
+            "tax_category": "standard"
+          }
+        ],
+        "expected": {
+          "taxable_sales_centavos": 0,
+          "vat_exempt_sales_centavos": 0,
+          "zero_rated_sales_centavos": 0,
+          "sc_pwd_discount_centavos": 2240,
+          "vat_amount_centavos": 0,
+          "total_centavos": 14560,
+          "accountant_review_required": false
+        }
+      },
+      {
+        "name": "PERCENTAGE_TAX_mixed_SC_PWD",
+        "tax_regime": "PERCENTAGE_TAX",
+        "vat_rate": "12.00",
+        "lines": [
+          {
+            "gross_centavos": 11200,
+            "is_sc_pwd_eligible": true,
+            "tax_category": "standard"
+          },
+          {
+            "gross_centavos": 5600,
+            "is_sc_pwd_eligible": false,
+            "tax_category": "standard"
+          }
+        ],
+        "expected": {
+          "taxable_sales_centavos": 0,
+          "vat_exempt_sales_centavos": 0,
+          "zero_rated_sales_centavos": 0,
+          "sc_pwd_discount_centavos": 2240,
+          "vat_amount_centavos": 0,
+          "total_centavos": 14560,
+          "accountant_review_required": true
+        }
+      }
+    ],
+    "B_largest_remainder_cart_discount": [
+      {
+        "name": "line_base_tie_break_favors_ascending_line_index",
+        "discount_centavos": 5,
+        "line_bases_centavos": [1, 1, 1],
+        "expected_allocations_centavos": [2, 2, 1],
+        "expected_sum_centavos": 5
+      },
+      {
+        "name": "uneven_bases_largest_remainder",
+        "discount_centavos": 10,
+        "line_bases_centavos": [100, 100, 50],
+        "expected_allocations_centavos": [4, 4, 2],
+        "expected_sum_centavos": 10
+      }
+    ],
+    "C_split_tender_void_refund": [
+      {
+        "name": "cash_gcash_split_tender",
+        "sale_id": "sale-split-001",
+        "line_total_centavos": 13600,
+        "payments": [
+          {
+            "id": "payment-cash-001",
+            "tender_method": "CASH",
+            "tendered_centavos": 10000,
+            "applied_centavos": 8000,
+            "change_centavos": 2000,
+            "drawer_event_key": "sale:sale-split-001:payment:payment-cash-001:cash_in",
+            "drawer_movement_centavos": 8000
+          },
+          {
+            "id": "payment-gcash-001",
+            "tender_method": "GCASH",
+            "tendered_centavos": 5600,
+            "applied_centavos": 5600,
+            "change_centavos": 0,
+            "drawer_event_key": null,
+            "drawer_movement_centavos": null
+          }
+        ],
+        "expected_drawer_movement_count": 1,
+        "expected_drawer_cash_in_centavos": 8000
+      },
+      {
+        "name": "same_shift_void",
+        "sale_id": "sale-split-001",
+        "payments": [
+          {
+            "id": "payment-cash-001",
+            "tender_method": "CASH",
+            "applied_centavos": 8000,
+            "change_centavos": 2000,
+            "void_event_key": "void:sale-split-001:payment:payment-cash-001:cash_out",
+            "void_drawer_movement_centavos": -8000
+          },
+          {
+            "id": "payment-gcash-001",
+            "tender_method": "GCASH",
+            "applied_centavos": 5600,
+            "change_centavos": 0,
+            "void_event_key": null,
+            "void_drawer_movement_centavos": null
+          }
+        ],
+        "expected_drawer_movement_count": 1,
+        "expected_drawer_cash_out_centavos": -8000
+      },
+      {
+        "name": "closed_shift_partial_refund",
+        "original_sale_id": "sale-refund-001",
+        "refund_shift_id": "refund-shift-001",
+        "sale_line": {
+          "sale_item_id": "sale-item-001",
+          "product_id": "product-001",
+          "remaining_quantity": "1.0000",
+          "remaining_line_amount_centavos": 10000,
+          "unit_cost_centavos": 4000
+        },
+        "refund_request": {
+          "requested_quantity": "0.2500",
+          "requested_amount_centavos": 2500,
+          "stock_disposition": "RESTOCK"
+        },
+        "expected": {
+          "proportional_line_cap_centavos": 2500,
+          "total_refund_centavos": 2500,
+          "net_sales_deduction_centavos": 2500,
+          "net_sales_deducted_while_settlement_pending": true,
+          "pending_settlement_drawer_movement_count": 0,
+          "confirmed_cash_settlement_drawer_event_key": "refund:refund-001:settlement:settlement-001:cash_out",
+          "confirmed_cash_drawer_movement_centavos": -2500,
+          "historical_unit_cost_centavos": 4000
+        },
+        "cost_mutation_after_sale": {
+          "new_catalog_cost_centavos": 9999,
+          "historical_sale_item_unit_cost_centavos": 4000
+        }
+      }
+    ],
+    "D_z_snapshot_and_replay": [
+      {
+        "name": "z_snapshot_exact_keys",
+        "z_snapshot_json": {
+          "shift_id": "b2a9f35e-7c00-4e8a-bbf2-7fe2f6d52f31",
+          "opening_float_cents": 25000,
+          "completed_sales_count": 3,
+          "completed_sales_total_cents": 13600,
+          "voided_sales_count": 1,
+          "voided_sales_total_cents": 5000,
+          "cash_sales_cents": 8000,
+          "gcash_sales_cents": 5600,
+          "maya_sales_cents": 0,
+          "tax_regime_sales": "VAT_REGISTERED",
+          "taxableSalesCentavos": 5000,
+          "vatExemptSalesCentavos": 8000,
+          "zeroRatedSalesCentavos": 0,
+          "vatAmountCentavos": 600,
+          "seniorPwdDiscountCentavos": 2000,
+          "accountantReviewRequired": false,
+          "expected_cash_cents": 33000,
+          "openingFloatCentavos": 25000,
+          "cashSalesInCentavos": 8000,
+          "voidCashOutCentavos": 0,
+          "refundCashOutCentavos": 0,
+          "pettyCashInCentavos": 0,
+          "pettyCashOutCentavos": 0,
+          "expectedCashCentavos": 33000,
+          "counted_cash_cents": 32900,
+          "variance_cents": -100,
+          "closed_at": "2026-12-11T08:00:00Z",
+          "closed_by_user_id": "42",
+          "closed_by_role": "tenant_admin"
+        },
+        "expected_key_count": 29
+      },
+      {
+        "name": "identical_sale_replay",
+        "store_uuid": "550e8400-e29b-41d4-a716-446655440000",
+        "client_sale_id": "sale-replay-001",
+        "submitted": {
+          "gross_centavos": 13600,
+          "net_centavos": 13600,
+          "payments": [
+            {
+              "id": "payment-replay-001",
+              "tender_method": "CASH",
+              "applied_centavos": 13600
+            }
+          ]
+        },
+        "committed": {
+          "gross_centavos": 13600,
+          "net_centavos": 13600,
+          "payments": [
+            {
+              "id": "payment-replay-001",
+              "tender_method": "CASH",
+              "applied_centavos": 13600
+            }
+          ]
+        },
+        "expected_http_status": 200,
+        "expected_outcome": "ALREADY_SYNCED"
+      },
+      {
+        "name": "tampered_sale_amount_replay",
+        "store_uuid": "550e8400-e29b-41d4-a716-446655440000",
+        "client_sale_id": "sale-replay-001",
+        "submitted": {
+          "gross_centavos": 13600,
+          "net_centavos": 14000
+        },
+        "committed": {
+          "gross_centavos": 13600,
+          "net_centavos": 13600
+        },
+        "expected_http_status": 409,
+        "expected_outcome": "CONFLICT",
+        "expected_audit_action": "sync.conflict"
+      },
+      {
+        "name": "wrong_store_replay",
+        "authenticated_store_uuid": "550e8400-e29b-41d4-a716-446655440000",
+        "submitted_store_uuid": "11111111-2222-3333-4444-555555555555",
+        "client_sale_id": "sale-replay-001",
+        "expected_http_status": 403,
+        "expected_outcome": "FORBIDDEN"
+      },
+      {
+        "name": "partial_batch_mixed_outcome",
+        "valid_items": [
+          {
+            "client_sale_id": "sale-valid-001",
+            "expected_outcome": "ACCEPTED"
+          }
+        ],
+        "conflicted_items": [
+          {
+            "client_sale_id": "sale-conflict-001",
+            "expected_outcome": "CONFLICT",
+            "expected_http_status": 409
+          }
+        ],
+        "invalid_items": [
+          {
+            "client_sale_id": "sale-invalid-001",
+            "expected_outcome": "VALIDATION_ERROR",
+            "expected_http_status": 422
+          }
+        ],
+        "expected_http_status": 207,
+        "expected_summary": {
+          "accepted": 1,
+          "already_synced": 0,
+          "accepted_updated": 0,
+          "rejected": 2
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f8fafc"/>
+  <rect x="70" y="70" width="1060" height="490" rx="32" fill="#14532d"/>
+  <circle cx="185" cy="185" r="52" fill="#fbbf24"/>
+  <path d="M160 163h50v10h-50zm5 18h40v37h-40zm9 8v18h8v-18zm15 0v18h8v-18z" fill="#14532d"/>
+  <text x="270" y="198" fill="#fff" font-family="Arial,sans-serif" font-size="54" font-weight="700">CA-POS</text>
+  <text x="130" y="330" fill="#fff" font-family="Arial,sans-serif" font-size="52" font-weight="700">A dependable POS for your</text>
+  <text x="130" y="400" fill="#fbbf24" font-family="Arial,sans-serif" font-size="56" font-weight="700">tyangge or kapehan.</text>
+  <text x="130" y="478" fill="#dcfce7" font-family="Arial,sans-serif" font-size="27">Sales · Inventory · Shifts · Offline sync</text>
+</svg>

@@ -1,0 +1,124 @@
+<?php
+
+use App\Http\Controllers\AccountPrivacyController;
+use App\Http\Controllers\Api\PosBusinessDayController;
+use App\Http\Controllers\Api\PosPinController;
+use App\Http\Controllers\Api\PosShiftController;
+use App\Http\Controllers\Api\SyncController;
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LoyaltySettingsController;
+use App\Http\Controllers\MarketingController;
+use App\Http\Controllers\MobileAdminBridgeController;
+use App\Http\Controllers\PlatformAdminController;
+use App\Http\Controllers\PosAdminController;
+use App\Http\Controllers\PosTerminalController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', [MarketingController::class, 'home'])->name('home');
+Route::get('/terms', [MarketingController::class, 'terms'])->name('terms');
+Route::get('/privacy', [MarketingController::class, 'privacy'])->name('privacy');
+Route::get('/robots.txt', [MarketingController::class, 'robots'])->name('robots');
+Route::get('/sitemap.xml', [MarketingController::class, 'sitemap'])->name('sitemap');
+Route::post('/privacy/consent', [AccountPrivacyController::class, 'consent'])
+    ->middleware('throttle:10,1')->name('privacy.consent');
+Route::get('/mobile-bridge/login', [MobileAdminBridgeController::class, 'login'])
+    ->middleware('throttle:20,1')->name('mobile-bridge.login');
+
+Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function () {
+    Route::get('/billing', [BillingController::class, 'index'])->name('billing');
+    Route::post('/billing/plan', [BillingController::class, 'selectPlan'])
+        ->middleware('throttle:10,1')->name('billing.plan');
+    Route::post('/billing/cancel', [BillingController::class, 'cancel'])->name('billing.cancel');
+    Route::get('/account/export', [AccountPrivacyController::class, 'export'])->name('account.export');
+    Route::delete('/account', [AccountPrivacyController::class, 'destroy'])
+        ->middleware('throttle:5,60')->name('account.destroy');
+});
+
+Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(function () {
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('pos/terminal', [PosTerminalController::class, 'index'])->name('pos.terminal');
+    Route::get('pos/terminal/sync/pull', [SyncController::class, 'pull'])
+        ->middleware('throttle:60,1')->name('pos.terminal.sync.pull');
+    Route::post('pos/terminal/sync/push', [SyncController::class, 'push'])
+        ->middleware('throttle:30,1')->name('pos.terminal.sync.push');
+    Route::post('pos/terminal/cart-void', [SyncController::class, 'recordCartVoid'])
+        ->middleware('throttle:30,1')->name('pos.terminal.cart-void');
+    Route::post('pos/terminal/inventory/quick-stock-in', [SyncController::class, 'quickStockIn'])
+        ->middleware('throttle:10,1')->name('pos.terminal.inventory.quick-stock-in');
+    Route::post('pos/terminal/customers', [LoyaltySettingsController::class, 'storeCustomer'])
+        ->middleware('throttle:30,1')->name('pos.terminal.customers.store');
+    Route::post('pos/terminal/pin/verify', [PosPinController::class, 'verify'])
+        ->middleware('throttle:10,1')->name('pos.terminal.pin.verify');
+    Route::post('pos/terminal/shifts/start', [PosShiftController::class, 'start'])
+        ->middleware('throttle:10,1')->name('pos.terminal.shifts.start');
+    Route::post('pos/terminal/shifts/{uuid}/end', [PosShiftController::class, 'end'])
+        ->whereUuid('uuid')->middleware('throttle:10,1')->name('pos.terminal.shifts.end');
+    Route::get('pos/terminal/business-day/current', [PosBusinessDayController::class, 'current'])
+        ->middleware('throttle:60,1')->name('pos.terminal.business-day.current');
+    Route::post('pos/terminal/business-day/start', [PosBusinessDayController::class, 'start'])
+        ->middleware('throttle:5,1')->name('pos.terminal.business-day.start');
+    Route::post('pos/terminal/business-day/reopen', [PosBusinessDayController::class, 'reopen'])
+        ->middleware('throttle:5,1')->name('pos.terminal.business-day.reopen');
+    Route::get('pos/terminal/business-day/z-reading-preview', [PosBusinessDayController::class, 'zReadingPreview'])
+        ->middleware('throttle:30,1')->name('pos.terminal.business-day.z-reading-preview');
+    Route::post('pos/terminal/business-day/end', [PosBusinessDayController::class, 'end'])
+        ->middleware('throttle:5,1')->name('pos.terminal.business-day.end');
+    Route::get('pos/terminal/shifts/current/x-reading', [PosBusinessDayController::class, 'xReading'])
+        ->middleware('throttle:30,1')->name('pos.terminal.shifts.x-reading');
+    Route::get('eod-reports', [PosBusinessDayController::class, 'history'])->name('pos.business-days.history');
+
+    Route::middleware('tenant.admin')->group(function () {
+        Route::get('loyalty', [LoyaltySettingsController::class, 'index'])->name('pos.loyalty');
+        Route::post('loyalty', [LoyaltySettingsController::class, 'update'])->name('pos.loyalty.update');
+        Route::get('products', [PosAdminController::class, 'products'])->name('pos.products');
+        Route::post('products', [PosAdminController::class, 'saveProduct'])->name('pos.products.store');
+        Route::put('products/{product}', [PosAdminController::class, 'saveProduct'])->name('pos.products.update');
+        Route::delete('products/{product}', [PosAdminController::class, 'deleteProduct'])->name('pos.products.delete');
+        Route::post('categories', [PosAdminController::class, 'saveCategory'])->name('pos.categories.store');
+        Route::put('categories/{category}', [PosAdminController::class, 'saveCategory'])->name('pos.categories.update');
+        Route::delete('categories/{category}', [PosAdminController::class, 'deleteCategory'])->name('pos.categories.delete');
+        Route::post('variants', [PosAdminController::class, 'saveVariant'])->name('pos.variants.store');
+        Route::put('variants/{variant}', [PosAdminController::class, 'saveVariant'])->name('pos.variants.update');
+        Route::delete('variants/{variant}', [PosAdminController::class, 'deleteVariant'])->name('pos.variants.delete');
+        Route::post('modifiers', [PosAdminController::class, 'saveModifier'])->name('pos.modifiers.store');
+        Route::put('modifiers/{modifier}', [PosAdminController::class, 'saveModifier'])->name('pos.modifiers.update');
+        Route::delete('modifiers/{modifier}', [PosAdminController::class, 'deleteModifier'])->name('pos.modifiers.delete');
+
+        Route::get('inventory', [PosAdminController::class, 'inventory'])->name('pos.inventory');
+        Route::post('inventory/stock-in', [PosAdminController::class, 'stockIn'])->name('pos.inventory.stock-in');
+        Route::post('inventory/adjust', [PosAdminController::class, 'stockAdjust'])->name('pos.inventory.adjust');
+    });
+
+    Route::get('shifts', [PosAdminController::class, 'shifts'])->name('pos.shifts');
+    Route::post('shifts/{shift}/close', [PosAdminController::class, 'closeShift'])
+        ->middleware('throttle:10,1')->name('pos.shifts.close');
+    Route::get('sales', [PosAdminController::class, 'sales'])->name('pos.sales');
+    Route::post('sales/{sale}/receipt/reprint', [PosAdminController::class, 'logReceiptReprint'])
+        ->middleware('throttle:20,1')->name('pos.sales.receipt.reprint');
+    Route::post('sales/{sale}/void', [PosAdminController::class, 'voidSale'])->name('pos.sales.void');
+    Route::post('pos/terminal/sales/{saleUuid}/void', [PosAdminController::class, 'voidTerminalSale'])
+        ->whereUuid('saleUuid')->middleware('throttle:10,1')->name('pos.terminal.sales.void');
+    Route::put('sale-items/{saleItem}/service-status', [PosAdminController::class, 'updateServiceStatus'])
+        ->name('pos.sale-items.service-status');
+
+    Route::get('store-settings', [PosAdminController::class, 'settings'])->name('pos.settings');
+    Route::post('store-settings', [PosAdminController::class, 'updateSettings'])->name('pos.settings.update');
+
+    Route::middleware('tenant.admin')->group(function () {
+        Route::get('users', [PosAdminController::class, 'users'])->name('pos.users');
+        Route::post('users', [PosAdminController::class, 'saveUser'])
+            ->middleware('tenant.quota:user')->name('pos.users.store');
+        Route::put('users/{user}', [PosAdminController::class, 'saveUser'])->name('pos.users.update');
+    });
+});
+
+Route::middleware(['auth', 'platform.admin'])->prefix('platform')->name('platform.')->group(function () {
+    Route::get('/', [PlatformAdminController::class, 'index'])->name('dashboard');
+    Route::put('/plans/{plan}', [PlatformAdminController::class, 'updatePlan'])->name('plans.update');
+    Route::post('/tenants/{tenant}/toggle-status', [PlatformAdminController::class, 'toggleTenant'])
+        ->name('tenants.toggle');
+});
+
+require __DIR__.'/settings.php';
+require __DIR__.'/auth.php';

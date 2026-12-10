@@ -1,0 +1,4 @@
+interface:
+  display_name: "FoodHub POS Design"
+  short_description: "Design and build restaurant POS, kiosks and loyalty interfaces"
+  default_prompt: "Design or implement a FoodHub PH screen using customizable branding and fast-food kiosk UX."
