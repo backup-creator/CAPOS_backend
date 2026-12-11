@@ -54,6 +54,12 @@ const receiptActionError = ref('');
 const receiptReprintedAt = ref<string | null>(null);
 const voidForm = useForm({ manager_pin: '', void_reason: '', inventory_restored: true });
 function filterSales() { router.get('/sales', { from: from.value, to: to.value, status: status.value }, { preserveState: true, replace: true }); }
+function downloadSalesCsv() {
+    const params = new URLSearchParams();
+    if (from.value) params.set('from', from.value);
+    if (to.value) params.set('to', to.value);
+    window.location.href = `/api/csv/sales/export${params.size ? `?${params}` : ''}`;
+}
 function showSale(sale: Sale) { selected.value = sale; (document.getElementById('sale-detail') as HTMLDialogElement).showModal(); }
 function showReceipt(sale: Sale) {
     receiptSale.value = sale;
@@ -102,7 +108,10 @@ function voidSale() {
     <Head title="Sales Transaction Log" />
     <AppLayout :breadcrumbs="[{ title: 'Sales Log', href: '/sales' }]">
         <main class="min-w-0 w-full space-y-6 p-4 md:p-6">
-            <header><h1 class="text-2xl font-semibold">Sales transaction log</h1><p class="text-sm text-muted-foreground">Completed and voided transactions with payment references and audit history.</p></header>
+            <header class="flex flex-wrap items-end justify-between gap-3">
+                <div><h1 class="text-2xl font-semibold">Sales transaction log</h1><p class="text-sm text-muted-foreground">Completed and voided transactions with payment references and audit history.</p></div>
+                <button type="button" class="min-h-11 rounded-md border px-4 text-sm" @click="downloadSalesCsv">Download Sales CSV</button>
+            </header>
             <p v-if="reportsLevel !== 'full'" class="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">Profit and cost reports are available on Standard and Premium plans. <a href="/billing" class="underline">View plans</a>.</p>
             <section v-if="hasService && staffBreakdown.length" class="rounded-xl border bg-card p-5">
                 <h2 class="font-semibold">Staff sales & commission</h2>

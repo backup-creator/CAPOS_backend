@@ -2,17 +2,20 @@
 
 use App\Http\Controllers\AccountPrivacyController;
 use App\Http\Controllers\Api\PosBusinessDayController;
-use App\Http\Controllers\Api\PosPinController;
-use App\Http\Controllers\Api\PosShiftController;
 use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\CloudHqWebController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LegacyPosDecommissionController;
+use App\Http\Controllers\LicensePortalController;
 use App\Http\Controllers\LoyaltySettingsController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\MobileAdminBridgeController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PosAdminController;
 use App\Http\Controllers\PosTerminalController;
+use App\Services\EntitlementService;
+use App\Services\LoyaltyService;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [MarketingController::class, 'home'])->name('home');
@@ -37,32 +40,45 @@ Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function ()
 
 Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
-    Route::get('pos/terminal', [PosTerminalController::class, 'index'])->name('pos.terminal');
+    Route::get('reports', [CloudHqWebController::class, 'reports'])->name('cloudhq.reports');
+    Route::redirect('settings', '/store-settings')->name('cloudhq.settings');
+    Route::get('pos', fn () => redirect()->route('dashboard'))->name('pos.redirect');
+    Route::get('pos/terminal', function () {
+        if (config('capos.legacy_pos_compatibility', false)) {
+            return app(PosTerminalController::class)->index(
+                request(),
+                app(EntitlementService::class),
+                app(LoyaltyService::class),
+            );
+        }
+
+        return redirect()->route('dashboard');
+    })->name('pos.terminal');
     Route::get('pos/terminal/sync/pull', [SyncController::class, 'pull'])
         ->middleware('throttle:60,1')->name('pos.terminal.sync.pull');
-    Route::post('pos/terminal/sync/push', [SyncController::class, 'push'])
+    Route::post('pos/terminal/sync/push', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:30,1')->name('pos.terminal.sync.push');
-    Route::post('pos/terminal/cart-void', [SyncController::class, 'recordCartVoid'])
+    Route::post('pos/terminal/cart-void', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:30,1')->name('pos.terminal.cart-void');
-    Route::post('pos/terminal/inventory/quick-stock-in', [SyncController::class, 'quickStockIn'])
+    Route::post('pos/terminal/inventory/quick-stock-in', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:10,1')->name('pos.terminal.inventory.quick-stock-in');
-    Route::post('pos/terminal/customers', [LoyaltySettingsController::class, 'storeCustomer'])
+    Route::post('pos/terminal/customers', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:30,1')->name('pos.terminal.customers.store');
-    Route::post('pos/terminal/pin/verify', [PosPinController::class, 'verify'])
+    Route::post('pos/terminal/pin/verify', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:10,1')->name('pos.terminal.pin.verify');
-    Route::post('pos/terminal/shifts/start', [PosShiftController::class, 'start'])
+    Route::post('pos/terminal/shifts/start', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:10,1')->name('pos.terminal.shifts.start');
-    Route::post('pos/terminal/shifts/{uuid}/end', [PosShiftController::class, 'end'])
+    Route::post('pos/terminal/shifts/{uuid}/end', [LegacyPosDecommissionController::class, 'gone'])
         ->whereUuid('uuid')->middleware('throttle:10,1')->name('pos.terminal.shifts.end');
     Route::get('pos/terminal/business-day/current', [PosBusinessDayController::class, 'current'])
         ->middleware('throttle:60,1')->name('pos.terminal.business-day.current');
-    Route::post('pos/terminal/business-day/start', [PosBusinessDayController::class, 'start'])
+    Route::post('pos/terminal/business-day/start', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:5,1')->name('pos.terminal.business-day.start');
-    Route::post('pos/terminal/business-day/reopen', [PosBusinessDayController::class, 'reopen'])
+    Route::post('pos/terminal/business-day/reopen', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:5,1')->name('pos.terminal.business-day.reopen');
     Route::get('pos/terminal/business-day/z-reading-preview', [PosBusinessDayController::class, 'zReadingPreview'])
         ->middleware('throttle:30,1')->name('pos.terminal.business-day.z-reading-preview');
-    Route::post('pos/terminal/business-day/end', [PosBusinessDayController::class, 'end'])
+    Route::post('pos/terminal/business-day/end', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:5,1')->name('pos.terminal.business-day.end');
     Route::get('pos/terminal/shifts/current/x-reading', [PosBusinessDayController::class, 'xReading'])
         ->middleware('throttle:30,1')->name('pos.terminal.shifts.x-reading');
@@ -91,13 +107,13 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
     });
 
     Route::get('shifts', [PosAdminController::class, 'shifts'])->name('pos.shifts');
-    Route::post('shifts/{shift}/close', [PosAdminController::class, 'closeShift'])
+    Route::post('shifts/{shift}/close', [LegacyPosDecommissionController::class, 'gone'])
         ->middleware('throttle:10,1')->name('pos.shifts.close');
     Route::get('sales', [PosAdminController::class, 'sales'])->name('pos.sales');
     Route::post('sales/{sale}/receipt/reprint', [PosAdminController::class, 'logReceiptReprint'])
         ->middleware('throttle:20,1')->name('pos.sales.receipt.reprint');
-    Route::post('sales/{sale}/void', [PosAdminController::class, 'voidSale'])->name('pos.sales.void');
-    Route::post('pos/terminal/sales/{saleUuid}/void', [PosAdminController::class, 'voidTerminalSale'])
+    Route::post('sales/{sale}/void', [LegacyPosDecommissionController::class, 'gone'])->name('pos.sales.void');
+    Route::post('pos/terminal/sales/{saleUuid}/void', [LegacyPosDecommissionController::class, 'gone'])
         ->whereUuid('saleUuid')->middleware('throttle:10,1')->name('pos.terminal.sales.void');
     Route::put('sale-items/{saleItem}/service-status', [PosAdminController::class, 'updateServiceStatus'])
         ->name('pos.sale-items.service-status');
@@ -118,6 +134,17 @@ Route::middleware(['auth', 'platform.admin'])->prefix('platform')->name('platfor
     Route::put('/plans/{plan}', [PlatformAdminController::class, 'updatePlan'])->name('plans.update');
     Route::post('/tenants/{tenant}/toggle-status', [PlatformAdminController::class, 'toggleTenant'])
         ->name('tenants.toggle');
+    Route::post('/licenses/public-keys', [LicensePortalController::class, 'registerKey'])->name('licenses.keys.store');
+    Route::post('/licenses/requests', [LicensePortalController::class, 'createRequest'])->name('licenses.requests.store');
+    Route::post('/licenses/requests/{licenseSigningRequest}/submit', [LicensePortalController::class, 'submitToken'])
+        ->name('licenses.requests.submit');
+    Route::post('/licenses/requests/{licenseSigningRequest}/cancel', [LicensePortalController::class, 'cancel'])
+        ->name('licenses.requests.cancel');
+    Route::post('/licenses/requests/{licenseSigningRequest}/supersede', [LicensePortalController::class, 'supersede'])
+        ->name('licenses.requests.supersede');
+    Route::post('/licenses/public-keys/{keyId}/status', [LicensePortalController::class, 'updateKeyStatus'])
+        ->name('licenses.keys.status');
+    Route::get('/licensing', [CloudHqWebController::class, 'licensing'])->name('licenses.index');
 });
 
 require __DIR__.'/settings.php';

@@ -10,7 +10,11 @@ class RequireTenantAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->role === 'tenant_admin', 403);
+        $user = $request->user();
+        abort_unless(
+            $user?->role === 'tenant_admin' && $user->is_active && $user->tenant_id,
+            403,
+        );
 
         return $next($request);
     }

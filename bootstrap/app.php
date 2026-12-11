@@ -1,18 +1,25 @@
 <?php
 
-use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\EnforcePlanEntitlement;
 use App\Http\Middleware\EnforceTenantEntitlements;
+use App\Http\Middleware\EnsureTenantNotSuspended;
 use App\Http\Middleware\ForceHttps;
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequestCorrelation;
 use App\Http\Middleware\RequirePlatformAdmin;
 use App\Http\Middleware\RequireTenantAdmin;
-use App\Http\Middleware\RequestCorrelation;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetTenantContext;
 use App\Http\Middleware\TrackApiUsage;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -25,10 +32,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $trustedProxies = env('TRUSTED_PROXIES');
         $middleware->trustProxies(
             at: $trustedProxies ? array_map('trim', explode(',', $trustedProxies)) : null,
-            headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_FOR
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_HOST
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PORT
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
         );
         $middleware->alias([
             'tenant.context' => SetTenantContext::class,
@@ -37,6 +44,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'subscription.access' => EnforceTenantEntitlements::class,
             'tenant.quota' => EnforceTenantEntitlements::class,
             'api.usage' => TrackApiUsage::class,
+            'tenant.suspended.guard' => EnsureTenantNotSuspended::class,
+            'plan.entitlement' => EnforcePlanEntitlement::class,
         ]);
         $middleware->append([RequestCorrelation::class, SecurityHeaders::class, ForceHttps::class]);
         $middleware->web(append: [
@@ -45,24 +54,24 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        $exceptions->render(function (\Throwable $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (Throwable $exception, Request $request) {
             if ($request->expectsJson()) {
                 return null;
             }
 
-            if ($exception instanceof \Illuminate\Validation\ValidationException
-                || $exception instanceof \Illuminate\Auth\AuthenticationException) {
+            if ($exception instanceof ValidationException
+                || $exception instanceof AuthenticationException) {
                 return null;
             }
 
-            $status = $exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
+            $status = $exception instanceof HttpExceptionInterface
                 ? $exception->getStatusCode()
                 : 500;
             if (! in_array($status, [403, 404, 500], true)) {
                 return null;
             }
 
-            return \Inertia\Inertia::render('errors/Status', [
+            return Inertia::render('errors/Status', [
                 'status' => $status,
                 'title' => [403 => 'Access denied', 404 => 'Page not found', 500 => 'Something went wrong'][$status],
                 'message' => $status === 403

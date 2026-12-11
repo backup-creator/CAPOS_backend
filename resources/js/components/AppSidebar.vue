@@ -6,7 +6,7 @@ import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Archive, Award, ClipboardList, CreditCard, LayoutGrid, Package, PauseCircle, ReceiptText, Settings, ShoppingCart, Users, WalletCards, FileBarChart } from 'lucide-vue-next';
+import { Archive, Award, ClipboardList, CreditCard, LayoutGrid, Package, PauseCircle, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound } from 'lucide-vue-next';
 import type { LucideIcon } from 'lucide-vue-next';
 import AppLogo from './AppLogo.vue';
 
@@ -17,20 +17,20 @@ const allNavItems: Array<NavItem & { icon: LucideIcon }> = [
         href: '/dashboard',
         icon: LayoutGrid,
     },
-    { title: 'POS Terminal', href: '/pos/terminal', icon: ShoppingCart },
     { title: 'Products & Catalog', href: '/products', icon: Package },
     { title: 'Inventory', href: '/inventory', icon: Archive },
     { title: 'Shifts', href: '/shifts', icon: ClipboardList },
     { title: 'Sales Log', href: '/sales', icon: CreditCard },
     { title: 'Plan & Billing', href: '/billing', icon: WalletCards },
     { title: 'Cafe Loyalty', href: '/loyalty', icon: Award },
-    { title: 'EOD Reports', href: '/eod-reports', icon: FileBarChart },
+    { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
+    { title: 'EOD Readings', href: '/eod-reports', icon: FileBarChart },
+    { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
     { title: 'Store Settings', href: '/store-settings', icon: Settings },
     { title: 'Users & Cashiers', href: '/users', icon: Users },
 ];
 
 const cashierNavItems: Array<NavItem & { icon: LucideIcon }> = [
-    { title: 'POS Terminal', href: '/pos/terminal', icon: ShoppingCart },
     { title: 'Held Orders', href: '/pos/terminal#held-orders', icon: PauseCircle },
     { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
     { title: 'Receipts', href: '/sales', icon: ReceiptText },

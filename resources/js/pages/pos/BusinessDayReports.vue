@@ -59,7 +59,7 @@ const printReport = () => window.print();
                     <h1 class="text-2xl font-semibold">EOD Reports</h1>
                     <p class="text-sm text-muted-foreground">Closed business days and their immutable Z-Reading snapshots.</p>
                 </div>
-                <a href="/pos/terminal" class="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium hover:bg-muted">Back to POS</a>
+                <a href="/reports" class="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium hover:bg-muted">Cloud HQ Reports</a>
             </header>
 
             <section v-if="readings.data.length" class="space-y-4">

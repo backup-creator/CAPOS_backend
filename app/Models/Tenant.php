@@ -12,13 +12,17 @@ class Tenant extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['uuid', 'name', 'slug', 'status', 'store_mode', 'storage_used_bytes', 'deletion_requested_at'];
+    protected $fillable = [
+        'uuid', 'name', 'slug', 'status', 'store_mode', 'storage_used_bytes',
+        'deletion_requested_at', 'suspended_at', 'suspension_reason',
+    ];
 
     protected function casts(): array
     {
         return [
             'storage_used_bytes' => 'integer',
             'deletion_requested_at' => 'datetime',
+            'suspended_at' => 'datetime',
         ];
     }
 

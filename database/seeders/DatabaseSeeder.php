@@ -16,7 +16,9 @@ use App\Models\SaleItem;
 use App\Models\Shift;
 use App\Models\StoreSetting;
 use App\Models\Subscription;
+use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
+use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\PosPinService;
 use App\Services\TenantAuditLogger;
@@ -30,6 +32,22 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        foreach (config('capos_plans', []) as $code => $definition) {
+            SubscriptionPlan::updateOrCreate(
+                ['code' => $code],
+                [
+                    'name' => $definition['name'],
+                    'monthly_price_centavos' => $definition['monthly_price_centavos'],
+                    'annual_price_centavos' => $definition['annual_price_centavos'],
+                    'trial_days' => $definition['trial_days'],
+                    'limits_json' => $definition['limits'],
+                    'features_json' => $definition['features'],
+                    'sla_target' => $definition['sla_target'],
+                    'support_tier' => $definition['support_tier'],
+                    'is_active' => true,
+                ],
+            );
+        }
         $plans = $this->seedPlans();
         $this->seedPlatformAdmin();
         $this->ensureLegacyWorkspaceHasPlan($plans['free']);
@@ -169,6 +187,22 @@ class DatabaseSeeder extends Seeder
                         'cancel_at_period_end' => false,
                     ],
                 );
+                $saasPlanCode = match ($demo['plan']) {
+                    'premium' => 'cloud_premium',
+                    'standard' => 'cloud_standard',
+                    default => 'starter_free',
+                };
+                TenantSubscription::updateOrCreate(
+                    ['tenant_id' => $tenant->id],
+                    [
+                        'plan_code' => $saasPlanCode,
+                        'billing_cycle' => 'monthly',
+                        'status' => $saasPlanCode === 'starter_free' ? 'active' : 'trialing',
+                        'trial_ends_at' => $saasPlanCode === 'starter_free' ? null : now()->addDays(14),
+                        'current_period_start' => now(),
+                        'current_period_end' => now()->addMonth(),
+                    ],
+                );
 
                 Invoice::updateOrCreate(
                     ['tenant_id' => $tenant->id, 'description' => 'Seeded '.$plans[$demo['plan']]->name.' plan — sandbox only'],
@@ -211,6 +245,18 @@ class DatabaseSeeder extends Seeder
                 'current_period_start' => now(),
                 'current_period_end' => now()->addMonth(),
             ]);
+        }
+        if ($legacyTenant) {
+            TenantSubscription::updateOrCreate(
+                ['tenant_id' => $legacyTenant->id],
+                [
+                    'plan_code' => 'starter_free',
+                    'billing_cycle' => 'monthly',
+                    'status' => 'active',
+                    'current_period_start' => now(),
+                    'current_period_end' => now()->addMonth(),
+                ],
+            );
         }
     }
 

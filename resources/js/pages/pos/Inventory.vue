@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 type Product = { id: number; name: string; stock_qty: string | number; unit_name: string; purchase_unit_name: string | null; units_per_purchase: string };
 type Log = { id: number; product: Product | null; user: { name: string } | null; type: string; qty_change: string; qty_after: string; notes: string | null; batch_number: string | null; expiry_date: string | null; created_at: string };
@@ -13,13 +13,84 @@ const receive = useForm({ product_id: '' as number | '', quantity: 1, purchase_u
 const adjust = useForm({ product_id: '' as number | '', type: 'adjustment', quantity: 1, direction: 'out', notes: '' });
 const filter = useForm({ product_id: props.filters.product_id || '', type: props.filters.type || '', from: props.filters.from || '', to: props.filters.to || '' });
 function applyFilters() { router.get('/inventory', filter.data(), { preserveState: true, replace: true }); }
+const importOpen = ref(false);
+const importFile = ref<File | null>(null);
+const duplicateMode = ref<'FAIL_ON_DUPLICATE' | 'SKIP_EXISTING' | 'UPDATE_EXISTING'>('FAIL_ON_DUPLICATE');
+const previewRows = ref<Array<Record<string, unknown>>>([]);
+const previewErrors = ref<string[]>([]);
+const previewLoading = ref(false);
+const commitLoading = ref(false);
+const commitMessage = ref('');
+async function previewImport() {
+    if (!importFile.value) return;
+    previewLoading.value = true;
+    previewErrors.value = [];
+    commitMessage.value = '';
+    const form = new FormData();
+    form.append('file', importFile.value);
+    form.append('duplicate_mode', duplicateMode.value);
+    const response = await fetch('/api/csv/inventory/import/preview', { method: 'POST', body: form, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    const body = await response.json();
+    if (!response.ok) {
+        previewErrors.value = Object.values(body.errors || {}).flat().map(String);
+        previewRows.value = [];
+    } else {
+        previewRows.value = body.data.rows || [];
+    }
+    previewLoading.value = false;
+}
+async function commitImport() {
+    if (!previewRows.value.length || previewErrors.value.length) return;
+    commitLoading.value = true;
+    commitMessage.value = '';
+    const response = await fetch('/api/csv/inventory/import/commit', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ rows: previewRows.value, duplicate_mode: duplicateMode.value }),
+    });
+    const body = await response.json();
+    commitLoading.value = false;
+    if (!response.ok) {
+        commitMessage.value = Object.values(body.errors || {}).flat().join(' ') || 'Import rolled back.';
+        return;
+    }
+    commitMessage.value = `Created ${body.data.created}; updated ${body.data.updated}; skipped ${body.data.skipped}.`;
+    router.reload({ only: ['products', 'logs'] });
+}
+function downloadInventory() {
+    window.location.href = '/api/csv/inventory/export';
+}
 </script>
 
 <template>
     <Head title="Inventory" />
     <AppLayout :breadcrumbs="[{ title: 'Inventory', href: '/inventory' }]">
         <main class="space-y-6 p-4 md:p-6">
-            <header><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Receive stock, record adjustments, and review the audit trail.</p></header>
+            <header class="flex flex-wrap items-end justify-between gap-3">
+                <div><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Receive stock, record adjustments, and review the audit trail.</p></div>
+                <div class="flex gap-2">
+                    <button type="button" class="min-h-11 rounded-md border px-4 text-sm" @click="downloadInventory">Download Inventory CSV</button>
+                    <button type="button" class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" @click="importOpen = true">Bulk Import CSV</button>
+                </div>
+            </header>
+
+            <section v-if="importOpen" class="space-y-4 rounded-xl border bg-card p-5">
+                <div class="flex items-center justify-between gap-3"><h2 class="font-semibold">Inventory Bulk Import</h2><button type="button" class="min-h-11 rounded-md border px-3 text-sm" @click="importOpen = false">Close</button></div>
+                <div class="grid gap-3 md:grid-cols-3">
+                    <label class="grid gap-1 text-sm md:col-span-2">CSV file<input type="file" accept=".csv,text/csv" class="min-h-11 rounded-md border bg-background px-3 py-2" @change="importFile = (($event.target as HTMLInputElement).files?.[0] ?? null)"></label>
+                    <label class="grid gap-1 text-sm">Duplicate mode<select v-model="duplicateMode" class="min-h-11 rounded-md border bg-background px-3"><option value="FAIL_ON_DUPLICATE">FAIL_ON_DUPLICATE</option><option value="SKIP_EXISTING">SKIP_EXISTING</option><option value="UPDATE_EXISTING">UPDATE_EXISTING</option></select></label>
+                </div>
+                <button type="button" class="min-h-11 rounded-md border px-4 text-sm" :disabled="!importFile || previewLoading" @click="previewImport">{{ previewLoading ? 'Previewing...' : 'Preview Import' }}</button>
+                <p v-for="message in previewErrors" :key="message" class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{{ message }}</p>
+                <div v-if="previewRows.length" class="space-y-3">
+                    <p class="text-sm text-muted-foreground">{{ previewRows.length }} valid row(s) ready for review.</p>
+                    <div class="max-h-64 overflow-auto rounded-lg border"><table class="w-full text-left text-sm"><thead class="border-b text-muted-foreground"><tr><th class="p-2">SKU</th><th>Name</th><th>Category</th><th>Stock</th><th>Selling</th></tr></thead><tbody class="divide-y"><tr v-for="(row, index) in previewRows" :key="index"><td class="p-2">{{ String(row.sku || '—') }}</td><td class="p-2">{{ String(row.name) }}</td><td class="p-2">{{ String(row.category) }}</td><td class="p-2">{{ String(row.stock_qty) }}</td><td class="p-2">{{ String(row.selling_price) }}</td></tr></tbody></table></div>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                    <p v-if="commitMessage" class="text-sm" role="status">{{ commitMessage }}</p>
+                    <button type="button" class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" :disabled="commitLoading || previewErrors.length > 0 || previewRows.length === 0" @click="commitImport">{{ commitLoading ? 'Committing...' : 'Commit Import' }}</button>
+                </div>
+            </section>
             <section v-if="negativeStockProducts.length" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950" aria-labelledby="negative-stock-title">
                 <h2 id="negative-stock-title" class="font-semibold">Negative stock to reconcile</h2>
                 <p class="mt-1 text-sm">These items were sold while the store allowed overselling. Receive deliveries or adjust stock after reconciling physical inventory.</p>

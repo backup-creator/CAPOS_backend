@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CloudHqCsvController;
+use App\Http\Controllers\Api\CloudHqReportingController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\MobileBootstrapController;
 use App\Http\Controllers\Api\MobilePettyCashController;
@@ -8,38 +10,85 @@ use App\Http\Controllers\Api\MobilePointsLoyaltyController;
 use App\Http\Controllers\Api\MobilePosController;
 use App\Http\Controllers\Api\MobileRefundController;
 use App\Http\Controllers\Api\MobileSalesController;
+use App\Http\Controllers\Api\PlatformSaasController;
 use App\Http\Controllers\Api\PosBusinessDayController;
 use App\Http\Controllers\Api\PosPinController;
 use App\Http\Controllers\Api\PosShiftController;
+use App\Http\Controllers\Api\SaasBillingController;
+use App\Http\Controllers\Api\SaasTenantController;
 use App\Http\Controllers\Api\ShiftSummaryController;
 use App\Http\Controllers\Api\SyncController;
+use App\Http\Controllers\Api\TenantPortabilityController;
+use App\Http\Controllers\LegacyPosDecommissionController;
 use App\Http\Controllers\LoyaltySettingsController;
 use App\Http\Controllers\MobileAdminBridgeController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::get('/v1/plans', [SaasTenantController::class, 'plans']);
+Route::post('/v1/auth/register-tenant', [SaasTenantController::class, 'register'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
 });
 
-Route::middleware(['auth:sanctum', 'tenant.context'])->prefix('pos')->group(function () {
-    Route::post('/pin/verify', [PosPinController::class, 'verify'])->middleware('throttle:10,1');
-    Route::post('/shifts/start', [PosShiftController::class, 'start'])->middleware('throttle:10,1');
-    Route::post('/shifts/{uuid}/end', [PosShiftController::class, 'end'])
+Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])->prefix('pos')->group(function () {
+    Route::post('/pin/verify', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:10,1');
+    Route::post('/shifts/start', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:10,1');
+    Route::post('/shifts/{uuid}/end', [LegacyPosDecommissionController::class, 'legacyApiPos'])
         ->whereUuid('uuid')->middleware('throttle:10,1');
-    Route::get('/shifts/current/x-reading', [PosBusinessDayController::class, 'xReading'])->middleware('throttle:30,1');
-    Route::get('/business-day/current', [PosBusinessDayController::class, 'current'])->middleware('throttle:60,1');
-    Route::post('/business-day/start', [PosBusinessDayController::class, 'start'])->middleware('throttle:5,1');
-    Route::post('/business-day/reopen', [PosBusinessDayController::class, 'reopen'])->middleware('throttle:5,1');
-    Route::get('/business-day/z-reading-preview', [PosBusinessDayController::class, 'zReadingPreview'])->middleware('throttle:30,1');
-    Route::post('/business-day/end', [PosBusinessDayController::class, 'end'])->middleware('throttle:5,1');
+    Route::get('/shifts/current/x-reading', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:30,1');
+    Route::get('/business-day/current', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:60,1');
+    Route::post('/business-day/start', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:5,1');
+    Route::post('/business-day/reopen', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:5,1');
+    Route::get('/business-day/z-reading-preview', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:30,1');
+    Route::post('/business-day/end', [LegacyPosDecommissionController::class, 'legacyApiPos'])->middleware('throttle:5,1');
 });
 
-Route::middleware(['auth:sanctum', 'tenant.context', 'api.usage', 'tenant.quota:api'])->group(function () {
-    Route::get('/sync/pull', [SyncController::class, 'pull']);
-    Route::post('/sync/push', [SyncController::class, 'push']);
-    Route::get('/shifts/{uuid}/summary', [ShiftSummaryController::class, 'show']);
+Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])
+    ->post('/sync/push', [LegacyPosDecommissionController::class, 'legacySyncPush']);
+
+Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])->group(function () {
+    Route::get('/v1/tenant/usage', [SaasTenantController::class, 'usage']);
+    Route::get('/v1/tenant/export-data', [TenantPortabilityController::class, 'export']);
+    Route::delete('/v1/tenant/account', [TenantPortabilityController::class, 'delete']);
+});
+
+Route::middleware(['auth:sanctum', 'tenant.admin'])->group(function () {
+    Route::post('/v1/billing/checkout', [SaasBillingController::class, 'checkout']);
+    Route::post('/v1/billing/downgrade', [SaasBillingController::class, 'downgrade']);
+    Route::post('/v1/billing/cancel', [SaasBillingController::class, 'cancel']);
+});
+Route::middleware('auth:sanctum')->get('/v1/billing/invoices', [SaasBillingController::class, 'invoices']);
+
+Route::post('/v1/billing/webhooks/simulated', [SaasBillingController::class, 'webhook']);
+
+Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('v1/platform')->group(function () {
+    Route::get('/tenants', [PlatformSaasController::class, 'tenants']);
+    Route::patch('/tenants/{tenant}/status', [PlatformSaasController::class, 'status']);
+    Route::patch('/tenants/{tenant}/plan', [PlatformSaasController::class, 'plan']);
+});
+
+Route::middleware([
+    'auth:sanctum',
+    'tenant.suspended.guard',
+    'tenant.context',
+    'api.usage',
+])->group(function () {
+    Route::get('/reports/cloud-hq', [CloudHqReportingController::class, 'summary'])
+        ->middleware('plan.entitlement:cloud_hq_reports,api_calls_per_day');
+    Route::get('/csv/inventory/export', [CloudHqCsvController::class, 'inventoryExport'])
+        ->middleware('plan.entitlement:csv_bulk_import,api_calls_per_day');
+    Route::post('/csv/inventory/import/preview', [CloudHqCsvController::class, 'inventoryImportPreview'])
+        ->middleware('plan.entitlement:csv_bulk_import,api_calls_per_day');
+    Route::post('/csv/inventory/import/commit', [CloudHqCsvController::class, 'inventoryImportCommit'])
+        ->middleware('plan.entitlement:csv_bulk_import,api_calls_per_day');
+    Route::get('/csv/sales/export', [CloudHqCsvController::class, 'salesExport'])
+        ->middleware('plan.entitlement:csv_bulk_import,api_calls_per_day');
+    Route::get('/sync/pull', [SyncController::class, 'pull'])
+        ->middleware('plan.entitlement:api_calls_per_day');
+    Route::get('/shifts/{uuid}/summary', [ShiftSummaryController::class, 'show'])
+        ->middleware('plan.entitlement:api_calls_per_day');
 });
 
 Route::prefix('v1/mobile')->group(function () {
@@ -48,7 +97,7 @@ Route::prefix('v1/mobile')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [MobileAuthController::class, 'logout'])->middleware('throttle:30,1');
 
-        Route::middleware('tenant.context')->group(function () {
+        Route::middleware(['tenant.suspended.guard', 'tenant.context'])->group(function () {
             Route::get('/auth/me', [MobileAuthController::class, 'me'])->middleware('throttle:60,1');
             Route::get('/bootstrap', [MobileBootstrapController::class, 'show'])->middleware('throttle:30,1');
             Route::post('/admin-bridge-token', [MobileAdminBridgeController::class, 'issue'])
