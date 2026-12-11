@@ -88,7 +88,8 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
         Route::get('loyalty', [LoyaltySettingsController::class, 'index'])->name('pos.loyalty');
         Route::post('loyalty', [LoyaltySettingsController::class, 'update'])->name('pos.loyalty.update');
         Route::get('products', [PosAdminController::class, 'products'])->name('pos.products');
-        Route::post('products', [PosAdminController::class, 'saveProduct'])->name('pos.products.store');
+        Route::post('products', [PosAdminController::class, 'saveProduct'])
+            ->middleware('plan.entitlement:max_skus')->name('pos.products.store');
         Route::put('products/{product}', [PosAdminController::class, 'saveProduct'])->name('pos.products.update');
         Route::delete('products/{product}', [PosAdminController::class, 'deleteProduct'])->name('pos.products.delete');
         Route::post('categories', [PosAdminController::class, 'saveCategory'])->name('pos.categories.store');
@@ -124,7 +125,7 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
     Route::middleware('tenant.admin')->group(function () {
         Route::get('users', [PosAdminController::class, 'users'])->name('pos.users');
         Route::post('users', [PosAdminController::class, 'saveUser'])
-            ->middleware('tenant.quota:user')->name('pos.users.store');
+            ->middleware('plan.entitlement:max_users')->name('pos.users.store');
         Route::put('users/{user}', [PosAdminController::class, 'saveUser'])->name('pos.users.update');
     });
 });

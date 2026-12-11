@@ -669,7 +669,6 @@ class PosAdminController extends Controller
 
     public function saveUser(
         Request $request,
-        EntitlementService $entitlements,
         PosPinService $posPins,
         ?string $user = null,
     ): RedirectResponse {
@@ -687,10 +686,6 @@ class PosAdminController extends Controller
             'clear_pos_pin' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
-        if (! $managedUser) {
-            $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
-            $entitlements->assertUserCapacity($tenant);
-        }
         $attributes = [
             'name' => $data['name'],
             'email' => $data['email'],

@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\SaaS\PlanEntitlementService;
+use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,7 @@ class SaasTenantController extends Controller
         return response()->json(['plans' => $plans]);
     }
 
-    public function register(Request $request): JsonResponse
+    public function register(Request $request, TenantContext $tenantContext): JsonResponse
     {
         $data = $request->validate([
             'organization_name' => ['required', 'string', 'max:255'],
@@ -39,7 +40,7 @@ class SaasTenantController extends Controller
         ]);
         $planCode = $data['plan_code'] ?? 'starter_free';
 
-        $result = DB::transaction(function () use ($data, $planCode): array {
+        $result = DB::transaction(function () use ($data, $planCode, $tenantContext): array {
             $tenant = Tenant::create([
                 'uuid' => (string) Str::uuid(),
                 'name' => $data['organization_name'],
@@ -47,32 +48,35 @@ class SaasTenantController extends Controller
                 'status' => 'active',
                 'store_mode' => 'retail',
             ]);
-            $store = Store::create([
-                'tenant_id' => $tenant->id,
-                'store_uuid' => (string) Str::uuid(),
-                'name' => $data['store_name'] ?? $data['organization_name'],
-                'tax_regime' => 'NON_VAT',
-            ]);
-            $user = User::create([
-                'tenant_id' => $tenant->id,
-                'name' => $data['owner_name'],
-                'email' => $data['email'],
-                'password' => Hash::make($data['password']),
-                'role' => 'tenant_admin',
-                'is_active' => true,
-            ]);
-            $trialDays = (int) config("capos_plans.{$planCode}.trial_days", 0);
-            $subscription = TenantSubscription::create([
-                'tenant_id' => $tenant->id,
-                'plan_code' => $planCode,
-                'billing_cycle' => 'monthly',
-                'status' => $trialDays > 0 ? 'trialing' : 'active',
-                'trial_ends_at' => $trialDays > 0 ? now()->addDays($trialDays) : null,
-                'current_period_start' => now(),
-                'current_period_end' => now()->addMonth(),
-            ]);
 
-            return [$tenant, $store, $user, $subscription];
+            return $tenantContext->run((int) $tenant->id, function () use ($data, $planCode, $tenant): array {
+                $store = Store::create([
+                    'tenant_id' => $tenant->id,
+                    'store_uuid' => (string) Str::uuid(),
+                    'name' => $data['store_name'] ?? $data['organization_name'],
+                    'tax_regime' => 'NON_VAT',
+                ]);
+                $user = User::create([
+                    'tenant_id' => $tenant->id,
+                    'name' => $data['owner_name'],
+                    'email' => $data['email'],
+                    'password' => Hash::make($data['password']),
+                    'role' => 'tenant_admin',
+                    'is_active' => true,
+                ]);
+                $trialDays = (int) config("capos_plans.{$planCode}.trial_days", 0);
+                $subscription = TenantSubscription::create([
+                    'tenant_id' => $tenant->id,
+                    'plan_code' => $planCode,
+                    'billing_cycle' => 'monthly',
+                    'status' => $trialDays > 0 ? 'trialing' : 'active',
+                    'trial_ends_at' => $trialDays > 0 ? now()->addDays($trialDays) : null,
+                    'current_period_start' => now(),
+                    'current_period_end' => now()->addMonth(),
+                ]);
+
+                return [$tenant, $store, $user, $subscription];
+            });
         });
 
         [$tenant, $store, $user, $subscription] = $result;
@@ -112,5 +116,22 @@ class SaasTenantController extends Controller
                 ->limit(20)
                 ->get(),
         ]);
+    }
+
+    public function createStore(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->role === 'tenant_admin', 403);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+        ]);
+        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $store = Store::create([
+            'tenant_id' => $tenant->id,
+            'store_uuid' => (string) Str::uuid(),
+            'name' => $data['name'],
+            'tax_regime' => 'NON_VAT',
+        ]);
+
+        return response()->json(['store' => $store], 201);
     }
 }

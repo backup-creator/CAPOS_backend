@@ -73,6 +73,13 @@ class SaasTenantTest extends TestCase
         $tenant = Tenant::query()->where('slug', 'free-demo')->firstOrFail();
         $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
         app(TenantContext::class)->set((int) $tenant->id);
+        User::create([
+            'name' => 'Additional Staff One',
+            'email' => 'additional-one@free.demo.msme-pos.local',
+            'password' => 'password1234',
+            'role' => 'tenant_user',
+            'is_active' => true,
+        ]);
 
         $this->actingAs($admin)->post('/users', [
             'name' => 'Additional Staff',

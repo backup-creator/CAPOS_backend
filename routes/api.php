@@ -54,6 +54,10 @@ Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])-
     Route::delete('/v1/tenant/account', [TenantPortabilityController::class, 'delete']);
 });
 
+Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context', 'tenant.admin'])
+    ->post('/v1/tenant/stores', [SaasTenantController::class, 'createStore'])
+    ->middleware('plan.entitlement:max_stores');
+
 Route::middleware(['auth:sanctum', 'tenant.admin'])->group(function () {
     Route::post('/v1/billing/checkout', [SaasBillingController::class, 'checkout']);
     Route::post('/v1/billing/downgrade', [SaasBillingController::class, 'downgrade']);

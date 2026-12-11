@@ -13,7 +13,7 @@ class TenantApiUsageDaily extends Model
     protected function casts(): array
     {
         return [
-            'usage_date' => 'date',
+            'usage_date' => 'date:Y-m-d',
             'request_count' => 'integer',
         ];
     }
