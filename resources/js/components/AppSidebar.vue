@@ -6,7 +6,7 @@ import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Archive, Award, ClipboardList, CreditCard, LayoutGrid, Package, PauseCircle, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound } from 'lucide-vue-next';
+import { Archive, Award, ClipboardList, CreditCard, LayoutGrid, Package, PauseCircle, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound, Building2 } from 'lucide-vue-next';
 import type { LucideIcon } from 'lucide-vue-next';
 import AppLogo from './AppLogo.vue';
 
@@ -35,10 +35,18 @@ const cashierNavItems: Array<NavItem & { icon: LucideIcon }> = [
     { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
     { title: 'Receipts', href: '/sales', icon: ReceiptText },
 ];
+const platformNavItems: Array<NavItem & { icon: LucideIcon }> = [
+    { title: 'Platform Console', href: '/platform/tenants', icon: Building2 },
+    { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
+];
 const mainNavItems = computed(() => {
-    const items = page.props.auth.user.role === 'tenant_user'
+    const role = page.props.auth.user.role;
+    const items = role === 'tenant_user'
         ? cashierNavItems
-        : allNavItems.filter((item) => item.href !== '/dashboard' || page.props.auth.user.role === 'tenant_admin');
+        : role === 'platform_admin'
+            ? platformNavItems
+            : allNavItems.filter((item) => item.href !== '/platform/licensing'
+                && (item.href !== '/billing' || role === 'tenant_admin'));
     return items.map((item) => ({ title: item.title, url: item.href, icon: item.icon }));
 });
 const footerNavItems: NavItem[] = [];
@@ -50,7 +58,11 @@ const footerNavItems: NavItem[] = [];
             <SidebarMenu>
                 <SidebarMenuItem>
                     <SidebarMenuButton size="lg" as-child>
-                        <Link :href="page.props.auth.user.role === 'tenant_user' ? route('pos.terminal') : route('dashboard')">
+                        <Link :href="page.props.auth.user.role === 'tenant_user'
+                            ? route('pos.terminal')
+                            : page.props.auth.user.role === 'platform_admin'
+                                ? '/platform/tenants'
+                                : route('dashboard')">
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>

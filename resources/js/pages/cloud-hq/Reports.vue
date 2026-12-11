@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import UpgradePromptBanner, { type UpgradeViolation } from '@/components/UpgradePromptBanner.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { apiFetch } from '@/lib/api';
 import { Head } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 
@@ -30,6 +32,7 @@ const dateFrom = ref('');
 const dateTo = ref('');
 const loading = ref(false);
 const error = ref('');
+const upgradeViolation = ref<UpgradeViolation | null>(null);
 const summary = ref<Summary | null>(null);
 
 const money = (centavos: number) => new Intl.NumberFormat('en-PH', {
@@ -42,16 +45,23 @@ const movements = computed(() => summary.value?.physical_drawer.movements ?? {})
 async function loadSummary() {
     loading.value = true;
     error.value = '';
+    upgradeViolation.value = null;
     try {
         const params = new URLSearchParams();
         if (storeUuid.value) params.set('store_uuid', storeUuid.value);
         if (dateFrom.value) params.set('from', dateFrom.value);
         if (dateTo.value) params.set('to', dateTo.value);
-        const response = await fetch(`/api/reports/cloud-hq${params.size ? `?${params}` : ''}`, {
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        });
+        const response = await apiFetch(`/api/reports/cloud-hq${params.size ? `?${params}` : ''}`);
         const body = await response.json();
-        if (!response.ok) throw new Error(body.message || 'Unable to load Cloud HQ report.');
+        if (!response.ok) {
+            if ((response.status === 402 || response.status === 403) && body.error?.upgrade_required) {
+                upgradeViolation.value = body.error;
+                summary.value = null;
+                return;
+            }
+
+            throw new Error(body.message || body.error?.message || 'Unable to load Cloud HQ report.');
+        }
         summary.value = body.data.summary;
     } catch (caught) {
         error.value = caught instanceof Error ? caught.message : 'Unable to load Cloud HQ report.';
@@ -89,6 +99,7 @@ watch([storeUuid, dateFrom, dateTo], loadSummary, { immediate: true });
                 </div>
             </header>
 
+            <UpgradePromptBanner :violation="upgradeViolation" />
             <p v-if="loading" class="rounded-xl border p-6 text-sm text-muted-foreground">Loading report...</p>
             <p v-if="error" class="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{{ error }}</p>
 

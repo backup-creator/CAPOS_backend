@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [MarketingController::class, 'home'])->name('home');
 Route::get('/terms', [MarketingController::class, 'terms'])->name('terms');
 Route::get('/privacy', [MarketingController::class, 'privacy'])->name('privacy');
+Route::get('/legal/terms', [MarketingController::class, 'terms'])->name('legal.terms');
+Route::get('/legal/privacy', [MarketingController::class, 'privacy'])->name('legal.privacy');
 Route::get('/robots.txt', [MarketingController::class, 'robots'])->name('robots');
 Route::get('/sitemap.xml', [MarketingController::class, 'sitemap'])->name('sitemap');
 Route::post('/privacy/consent', [AccountPrivacyController::class, 'consent'])
@@ -132,6 +134,7 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
 
 Route::middleware(['auth', 'platform.admin'])->prefix('platform')->name('platform.')->group(function () {
     Route::get('/', [PlatformAdminController::class, 'index'])->name('dashboard');
+    Route::get('/tenants', [PlatformAdminController::class, 'tenants'])->name('tenants.index');
     Route::put('/plans/{plan}', [PlatformAdminController::class, 'updatePlan'])->name('plans.update');
     Route::post('/tenants/{tenant}/toggle-status', [PlatformAdminController::class, 'toggleTenant'])
         ->name('tenants.toggle');

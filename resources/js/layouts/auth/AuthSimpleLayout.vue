@@ -25,6 +25,10 @@ defineProps<{
                     </div>
                 </div>
                 <slot />
+                <nav class="flex justify-center gap-4 text-xs text-muted-foreground" aria-label="Legal information">
+                    <Link href="/legal/terms" class="underline underline-offset-2">Terms</Link>
+                    <Link href="/legal/privacy" class="underline underline-offset-2">Privacy notice</Link>
+                </nav>
             </div>
         </div>
     </div>

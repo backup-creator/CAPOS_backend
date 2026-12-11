@@ -36,6 +36,7 @@ class BillingController extends Controller
             'presets' => StoreArchetypes::presets(),
             'usage' => $entitlements->usage($tenant),
             'invoices' => Invoice::query()->latest()->limit(20)->get(),
+            'sandboxEnabled' => config('capos.payment_mode') === 'sandbox_simulated',
         ]);
     }
 

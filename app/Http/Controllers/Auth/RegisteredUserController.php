@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\Plan;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Subscription;
 use App\Models\Tenant;
+use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\TenantAuditLogger;
 use App\Support\StoreArchetypes;
@@ -42,6 +44,9 @@ class RegisteredUserController extends Controller
             'available_modules',
             StoreArchetypes::availableModulesForPlan($plan),
         ));
+        $saasPlans = collect(config('capos_plans', []))->map(
+            fn (array $plan, string $code): array => ['code' => $code, ...$plan],
+        )->values();
 
         $requestedPlan = $request->query('plan', 'free');
         $selectedPlan = is_string($requestedPlan)
@@ -59,10 +64,20 @@ class RegisteredUserController extends Controller
         )) {
             $selectedBusinessType = 'retail';
         }
+        $requestedPlanCode = $request->query('plan_code');
+        $selectedPlanCode = is_string($requestedPlanCode) && $saasPlans->contains('code', $requestedPlanCode)
+            ? $requestedPlanCode
+            : match ($selectedPlan?->slug) {
+                'premium' => 'cloud_premium',
+                'standard' => 'cloud_standard',
+                default => 'starter_free',
+            };
 
         return Inertia::render('auth/Register', [
             'plans' => $plans,
+            'saasPlans' => $saasPlans,
             'selectedPlan' => $selectedPlan?->slug ?? 'free',
+            'selectedPlanCode' => $selectedPlanCode,
             'selectedBusinessType' => $selectedBusinessType,
             'presets' => $presets,
         ]);
@@ -75,17 +90,35 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
+        $data = $request->validate([
+            'organization_name' => ['nullable', Rule::requiredIf($request->filled('plan_code')), 'string', 'max:255'],
             'store_name' => ['required', 'string', 'max:255'],
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|lowercase|email|max:255|unique:'.User::class,
+            'owner_name' => ['nullable', 'string', 'max:255', 'required_without:name'],
+            'name' => ['nullable', 'string', 'max:255', 'required_without:owner_name'],
+            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
-            'plan' => ['required', 'exists:plans,slug'],
+            'plan_code' => ['nullable', 'required_without:plan', Rule::in(array_keys(config('capos_plans', [])))],
+            'plan' => ['nullable', 'required_without:plan_code', 'exists:plans,slug'],
             'store_mode' => ['nullable', Rule::in(array_keys(StoreArchetypes::presets()))],
             'website' => ['nullable', 'max:0'],
+            'terms_accepted' => ['required', 'accepted'],
         ]);
 
-        $plan = Plan::query()->where('slug', $request->string('plan'))->where('is_active', true)->firstOrFail();
+        $planCode = $data['plan_code'] ?? match ($data['plan']) {
+            'premium' => 'cloud_premium',
+            'standard' => 'cloud_standard',
+            default => 'starter_free',
+        };
+        $planSlug = match ($planCode) {
+            'cloud_premium' => 'premium',
+            'cloud_standard' => 'standard',
+            default => 'free',
+        };
+        $organizationName = trim($data['organization_name'] ?? $data['store_name']);
+        $storeName = trim($data['store_name']);
+        $ownerName = trim($data['owner_name'] ?? $data['name']);
+        $plan = Plan::query()->where('slug', $planSlug)->where('is_active', true)->firstOrFail();
+        $trialDays = (int) config("capos_plans.{$planCode}.trial_days", $plan->trial_days);
         $storeMode = $request->input('store_mode') ?: 'retail';
         $enabledModules = StoreArchetypes::modulesForPreset($storeMode);
         $unavailableModules = array_diff($enabledModules, StoreArchetypes::availableModulesForPlan($plan));
@@ -95,19 +128,45 @@ class RegisteredUserController extends Controller
             ]);
         }
 
-        $result = DB::transaction(function () use ($request, $plan, $storeMode, $enabledModules): array {
+        $result = DB::transaction(function () use (
+            $request,
+            $plan,
+            $planCode,
+            $trialDays,
+            $organizationName,
+            $storeName,
+            $ownerName,
+            $storeMode,
+            $enabledModules,
+        ): array {
             $tenant = Tenant::create([
                 'uuid' => (string) Str::uuid(),
-                'name' => $request->string('store_name')->trim()->value(),
-                'slug' => Str::slug($request->string('store_name')->value()).'-'.Str::lower(Str::random(8)),
+                'name' => $organizationName,
+                'slug' => Str::slug($organizationName).'-'.Str::lower(Str::random(8)),
                 'status' => 'active',
                 'store_mode' => $storeMode,
             ]);
 
-            return app(TenantContext::class)->run((int) $tenant->id, function () use ($request, $plan, $tenant, $storeMode, $enabledModules): array {
+            return app(TenantContext::class)->run((int) $tenant->id, function () use (
+                $request,
+                $plan,
+                $planCode,
+                $trialDays,
+                $storeName,
+                $ownerName,
+                $tenant,
+                $storeMode,
+                $enabledModules,
+            ): array {
+                Store::create([
+                    'tenant_id' => $tenant->id,
+                    'store_uuid' => (string) Str::uuid(),
+                    'name' => $storeName,
+                    'tax_regime' => 'NON_VAT',
+                ]);
                 $user = User::create([
                     'tenant_id' => $tenant->id,
-                    'name' => $request->string('name')->trim()->value(),
+                    'name' => $ownerName,
                     'email' => $request->string('email')->lower()->value(),
                     'password' => Hash::make($request->password),
                     'role' => 'tenant_admin',
@@ -115,7 +174,7 @@ class RegisteredUserController extends Controller
                 ]);
 
                 StoreSetting::create([
-                    'store_name' => $tenant->name,
+                    'store_name' => $storeName,
                     'store_mode' => $storeMode,
                     'enabled_modules' => $enabledModules,
                     'receipt_footer' => 'THIS IS NOT AN OFFICIAL RECEIPT / SALES INVOICE - FOR INTERNAL USE ONLY',
@@ -127,7 +186,7 @@ class RegisteredUserController extends Controller
                     ],
                 ]);
 
-                $isTrial = $plan->trial_days > 0;
+                $isTrial = $trialDays > 0;
                 $subscription = Subscription::create([
                     'tenant_id' => $tenant->id,
                     'plan_id' => $plan->id,
@@ -135,7 +194,16 @@ class RegisteredUserController extends Controller
                     'status' => $isTrial ? 'trialing' : 'active',
                     'current_period_start' => now(),
                     'current_period_end' => now()->addMonth(),
-                    'trial_ends_at' => $isTrial ? now()->addDays($plan->trial_days) : null,
+                    'trial_ends_at' => $isTrial ? now()->addDays($trialDays) : null,
+                ]);
+                TenantSubscription::create([
+                    'tenant_id' => $tenant->id,
+                    'plan_code' => $planCode,
+                    'billing_cycle' => 'monthly',
+                    'status' => $isTrial ? 'trialing' : 'active',
+                    'trial_ends_at' => $isTrial ? now()->addDays($trialDays) : null,
+                    'current_period_start' => now(),
+                    'current_period_end' => now()->addMonth(),
                 ]);
                 Invoice::create([
                     'uuid' => (string) Str::uuid(),
@@ -163,7 +231,7 @@ class RegisteredUserController extends Controller
             'tenant.registered',
             $result['tenant']->id,
             $user->id,
-            ['plan' => $plan->slug],
+            ['plan' => $planCode, 'terms_accepted' => true],
             $request,
         );
 

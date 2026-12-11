@@ -9,8 +9,10 @@ use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
 use App\Models\TenantSubscription;
 use App\Models\User;
+use App\Services\TenantAuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class PlatformSaasController extends Controller
@@ -21,7 +23,7 @@ class PlatformSaasController extends Controller
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
             'plan_code' => ['nullable', Rule::in(array_keys(config('capos_plans', [])))],
-            'status' => ['nullable', 'string'],
+            'status' => ['nullable', Rule::in(['active', 'suspended'])],
         ]);
 
         $tenants = Tenant::query()
@@ -56,9 +58,11 @@ class PlatformSaasController extends Controller
                 ->where('tenant_id', $tenant->id)
                 ->whereDate('usage_date', today())
                 ->value('request_count') ?? 0;
-            $monthlyPrice = $subscription?->billing_cycle === 'annual'
-                ? (int) round($plan['annual_price_centavos'] / 12)
-                : (int) $plan['monthly_price_centavos'];
+            $monthlyPrice = $subscription?->status === 'active'
+                ? ($subscription->billing_cycle === 'annual'
+                    ? (int) round($plan['annual_price_centavos'] / 12)
+                    : (int) $plan['monthly_price_centavos'])
+                : 0;
 
             return [
                 'id' => $tenant->id,
@@ -74,9 +78,25 @@ class PlatformSaasController extends Controller
                 'mrr_centavos' => $monthlyPrice,
             ];
         })->values();
+        $activeSubscriptions = TenantSubscription::query()
+            ->where('status', 'active')
+            ->get(['plan_code', 'billing_cycle']);
+        $mrrCentavos = $activeSubscriptions->sum(function (TenantSubscription $subscription): int {
+            $plan = config("capos_plans.{$subscription->plan_code}", config('capos_plans.starter_free'));
+
+            return $subscription->billing_cycle === 'annual'
+                ? (int) round($plan['annual_price_centavos'] / 12)
+                : (int) $plan['monthly_price_centavos'];
+        });
 
         return response()->json([
             'data' => $items,
+            'summary' => [
+                'total_tenants' => Tenant::query()->count(),
+                'active_tenants' => Tenant::query()->where('status', 'active')->count(),
+                'suspended_tenants' => Tenant::query()->where('status', 'suspended')->count(),
+                'mrr_centavos' => $mrrCentavos,
+            ],
             'meta' => [
                 'current_page' => $tenants->currentPage(),
                 'per_page' => $tenants->perPage(),
@@ -85,39 +105,59 @@ class PlatformSaasController extends Controller
         ]);
     }
 
-    public function status(Request $request, Tenant $tenant): JsonResponse
+    public function status(Request $request, Tenant $tenant, TenantAuditLogger $audit): JsonResponse
     {
         abort_unless($request->user()->role === 'platform_admin', 403);
         $data = $request->validate([
             'status' => ['required', 'in:active,suspended'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
         ]);
-        $tenant->update([
-            'status' => $data['status'],
-            'suspended_at' => $data['status'] === 'suspended' ? now() : null,
-            'suspension_reason' => $data['status'] === 'suspended' ? $data['reason'] : null,
-        ]);
+        DB::transaction(function () use ($audit, $data, $request, $tenant): void {
+            $tenant->update([
+                'status' => $data['status'],
+                'suspended_at' => $data['status'] === 'suspended' ? now() : null,
+                'suspension_reason' => $data['status'] === 'suspended' ? $data['reason'] : null,
+            ]);
+            $audit->record(
+                'tenant.status_changed',
+                $tenant->id,
+                $request->user()->id,
+                ['status' => $data['status'], 'reason' => $data['reason']],
+                $request,
+            );
+        });
 
         return response()->json(['tenant' => $tenant->fresh()]);
     }
 
-    public function plan(Request $request, Tenant $tenant): JsonResponse
+    public function plan(Request $request, Tenant $tenant, TenantAuditLogger $audit): JsonResponse
     {
         abort_unless($request->user()->role === 'platform_admin', 403);
         $data = $request->validate([
             'plan_code' => ['required', 'in:starter_free,cloud_standard,cloud_premium'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
         ]);
-        $subscription = TenantSubscription::query()->updateOrCreate(
-            ['tenant_id' => $tenant->id],
-            [
-                'plan_code' => $data['plan_code'],
-                'status' => 'active',
-                'current_period_start' => now(),
-                'current_period_end' => now()->addMonth(),
-                'cancel_at_period_end' => false,
-            ],
-        );
+        $subscription = DB::transaction(function () use ($audit, $data, $request, $tenant): TenantSubscription {
+            $subscription = TenantSubscription::query()->updateOrCreate(
+                ['tenant_id' => $tenant->id],
+                [
+                    'plan_code' => $data['plan_code'],
+                    'status' => 'active',
+                    'current_period_start' => now(),
+                    'current_period_end' => now()->addMonth(),
+                    'cancel_at_period_end' => false,
+                ],
+            );
+            $audit->record(
+                'tenant.plan_changed',
+                $tenant->id,
+                $request->user()->id,
+                ['plan_code' => $data['plan_code'], 'reason' => $data['reason']],
+                $request,
+            );
+
+            return $subscription;
+        });
 
         return response()->json(['subscription' => $subscription]);
     }

@@ -60,6 +60,7 @@ Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context', '
 
 Route::middleware(['auth:sanctum', 'tenant.admin'])->group(function () {
     Route::post('/v1/billing/checkout', [SaasBillingController::class, 'checkout']);
+    Route::post('/v1/billing/checkout/simulate', [SaasBillingController::class, 'simulateCheckout']);
     Route::post('/v1/billing/downgrade', [SaasBillingController::class, 'downgrade']);
     Route::post('/v1/billing/cancel', [SaasBillingController::class, 'cancel']);
 });

@@ -4,30 +4,32 @@ import { Head, Link } from '@inertiajs/vue3';
 import { Coffee, Pill, Scale, Scissors, Store, Utensils } from 'lucide-vue-next';
 import { computed, ref, type Component } from 'vue';
 
-type Plan = {
+type LegacyPlan = {
     slug: string;
     name: string;
-    monthly_price: string;
-    annual_price: string;
-    max_users: number | null;
-    max_records_per_month: number;
-    max_storage_mb: number;
-    max_api_calls_per_day: number;
-    reports_level: string;
-    support_tier: string;
-    uptime_sla: string;
-    trial_days: number;
     available_modules: string[];
+};
+type ConfiguredPlan = {
+    code: string;
+    name: string;
+    monthly_price_centavos: number;
+    annual_price_centavos: number;
+    trial_days: number;
+    limits: Record<string, number | null>;
+    features: Record<string, boolean>;
+    sla_target: string | null;
+    support_tier: string;
 };
 type Preset = { label: string; description: string; icon: string; modules: string[] };
 
-const props = defineProps<{ plans: Plan[]; presets: Record<string, Preset> }>();
+const props = defineProps<{ plans: LegacyPlan[]; saasPlans: ConfiguredPlan[]; presets: Record<string, Preset> }>();
 
-const peso = (value: string | number) => new Intl.NumberFormat('en-PH', {
+const peso = (centavos: number) => new Intl.NumberFormat('en-PH', {
     style: 'currency',
     currency: 'PHP',
-    maximumFractionDigits: 0,
-}).format(Number(value));
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+}).format(centavos / 100);
 const icons: Record<string, Component> = { Store, Coffee, Utensils, Pill, Scissors, Scale };
 const benefits: Record<string, string> = {
     retail: 'Scan barcodes, convert cases into pieces, and stay ahead of low stock.',
@@ -49,7 +51,6 @@ const archetypeCards = Object.entries(props.presets).map(([key, preset]) => {
         href: plan ? `/register?plan=${encodeURIComponent(plan.slug)}&business_type=${encodeURIComponent(key)}` : null,
     };
 });
-const planTypeLabels = (plan: Plan) => plan.available_modules.map((module) => props.presets[module]?.label ?? module);
 const previews = [
     { key: 'retail', label: 'Retail', sales: '₱8,420', metric: '67 transactions', alertTitle: 'Low-stock alert', alert: 'Instant noodles · 18 pcs left. Restock by case or piece.' },
     { key: 'cafe', label: 'Cafe', sales: '₱12,640', metric: '4 orders in pickup queue', alertTitle: 'Cafe order flow', alert: 'Large milk tea sizes and add-ons are ready at checkout.' },
@@ -60,6 +61,12 @@ const previews = [
 ];
 const selectedPreviewKey = ref('retail');
 const selectedPreview = computed(() => previews.find((preview) => preview.key === selectedPreviewKey.value) ?? previews[0]);
+const standardTrialDays = computed(() => props.saasPlans.find((plan) => plan.code === 'cloud_standard')?.trial_days ?? 0);
+
+function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
+    const value = plan.limits[key];
+    return value === null || value === undefined ? 'Unlimited' : `${value.toLocaleString()}${suffix}`;
+}
 </script>
 
 <template>
@@ -80,7 +87,9 @@ const selectedPreview = computed(() => previews.find((preview) => preview.key ==
                         From sari-sari stores and cafes to eateries, pharmacies, salons, and bulk goods shops—manage sales, inventory, shifts, and payments in one offline-ready workspace.
                     </p>
                     <div class="mt-8 flex flex-wrap gap-3">
-                        <Link href="/register?plan=standard" class="rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground">Start 14-day trial</Link>
+                        <Link href="/register?plan_code=cloud_standard" class="rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground">
+                            {{ standardTrialDays ? `Start ${standardTrialDays}-day trial` : 'Start a workspace' }}
+                        </Link>
                         <a href="#plans" class="rounded-md border px-5 py-3 font-semibold">Compare plans</a>
                     </div>
                     <p class="mt-3 text-sm text-muted-foreground">No card required. Sandbox billing only; no real payment processing.</p>
@@ -153,25 +162,26 @@ const selectedPreview = computed(() => previews.find((preview) => preview.key ==
                     <p class="mt-3 text-muted-foreground">PHP pricing, clear limits, and no hidden processor fees. Paid checkout is simulated in this MVP.</p>
                 </div>
                 <div class="mt-10 grid gap-5 lg:grid-cols-3">
-                    <article v-for="plan in plans" :key="plan.slug" class="flex flex-col rounded-xl border bg-card p-6" :class="plan.slug === 'standard' ? 'ring-2 ring-primary' : ''">
+                    <article v-for="plan in saasPlans" :key="plan.code" class="flex flex-col rounded-xl border bg-card p-6" :class="plan.code === 'cloud_standard' ? 'ring-2 ring-primary' : ''">
                         <p class="text-lg font-semibold">{{ plan.name }}</p>
-                        <p class="mt-3 text-3xl font-bold">{{ peso(plan.monthly_price) }}<span class="text-sm font-normal text-muted-foreground"> / month</span></p>
-                        <p class="mt-1 text-sm text-muted-foreground">{{ plan.annual_price === '0.00' || plan.annual_price === '0' ? 'Free forever' : `${peso(plan.annual_price)} billed annually` }}</p>
+                        <p class="mt-3 text-3xl font-bold">{{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-normal text-muted-foreground"> / month</span></p>
+                        <p class="mt-1 text-sm text-muted-foreground">{{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}</p>
                         <ul class="mt-6 flex-1 space-y-3 text-sm">
-                            <li>{{ plan.max_users === null ? 'Unlimited staff' : `${plan.max_users} staff accounts` }}</li>
-                            <li>{{ Number(plan.max_records_per_month).toLocaleString() }} sales each month</li>
-                            <li>{{ plan.max_storage_mb >= 1024 ? `${(plan.max_storage_mb / 1024).toLocaleString()} GB` : `${plan.max_storage_mb} MB` }} storage</li>
-                            <li>{{ Number(plan.max_api_calls_per_day).toLocaleString() }} API calls / day</li>
-                            <li>{{ plan.reports_level === 'full' ? 'Full reporting' : 'Basic reporting' }}</li>
-                            <li>{{ plan.support_tier }} support · {{ plan.uptime_sla }} SLA</li>
-                            <li><span class="font-medium">Business types:</span> {{ planTypeLabels(plan).join(', ') || 'None configured' }}</li>
+                            <li>{{ limit(plan, 'max_users') }} seats</li>
+                            <li>{{ limit(plan, 'max_stores') }} stores</li>
+                            <li>{{ limit(plan, 'max_skus') }} active SKUs</li>
+                            <li>{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
+                            <li>{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
+                            <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
+                            <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
+                            <li v-for="(enabled, feature) in plan.features" :key="feature">{{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}</li>
                         </ul>
-                        <Link :href="`/register?plan=${plan.slug}`" class="mt-7 block rounded-md border px-4 py-3 text-center font-medium" :class="plan.slug === 'standard' ? 'border-primary bg-primary text-primary-foreground' : ''">
-                            {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose Free' }}
+                        <Link :href="`/register?plan_code=${plan.code}`" class="mt-7 block rounded-md border px-4 py-3 text-center font-medium" :class="plan.code === 'cloud_standard' ? 'border-primary bg-primary text-primary-foreground' : ''">
+                            {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
                         </Link>
                     </article>
                 </div>
-                <p class="mt-8 text-center text-xs text-muted-foreground">Prices and quotas are administered from the platform database. Payment references in this demo do not represent real charges.</p>
+                <p class="mt-8 text-center text-xs text-muted-foreground">Prices and quotas come from the active CA-POS plan configuration. Payment references in this demo do not represent real charges.</p>
             </section>
         </main>
     </MarketingLayout>

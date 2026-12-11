@@ -39,6 +39,7 @@ test('new users can register', function () {
         'password' => 'password',
         'password_confirmation' => 'password',
         'plan' => 'standard',
+        'terms_accepted' => 'yes',
         'website' => '',
     ]);
 

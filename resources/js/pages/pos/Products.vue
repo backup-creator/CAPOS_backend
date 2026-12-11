@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import UpgradePromptBanner, { type UpgradeViolation } from '@/components/UpgradePromptBanner.vue';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, ref } from 'vue';
 
 type Category = { id: number; name: string; slug: string; sort_order: number; is_active: boolean };
@@ -23,6 +24,8 @@ type Product = {
 };
 
 const props = defineProps<{ products: Product[]; categories: Category[]; modifiers: Modifier[]; storeMode: string; enabledModules: string[]; vatRegistered: boolean }>();
+const page = usePage<{ flash?: { upgradePrompt?: UpgradeViolation | null } }>();
+const upgradeViolation = computed(() => page.props.flash?.upgradePrompt ?? null);
 const hasExpiry = computed(() => props.enabledModules.includes('specialty_expiry'));
 const hasCafe = computed(() => props.enabledModules.includes('cafe'));
 const unitHint = computed(() => props.enabledModules.includes('weight_bulk')
@@ -185,6 +188,7 @@ function focusProductForm() {
     <AppLayout :breadcrumbs="[{ title: 'Products', href: '/products' }]">
         <main class="space-y-6 p-4 md:p-6">
             <header><h1 class="text-2xl font-semibold">Products & catalog</h1><p class="text-sm text-muted-foreground">Manage products for your {{ storeMode.replace('_', ' ') }} workspace.</p></header>
+            <UpgradePromptBanner :violation="upgradeViolation" />
 
             <section class="grid gap-6 xl:grid-cols-3">
                 <form id="product-form" class="space-y-4 rounded-xl border bg-card p-5 xl:col-span-2" @submit.prevent="submitProduct">

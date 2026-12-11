@@ -175,6 +175,7 @@ class SaasTenantTest extends TestCase
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
             'plan' => 'premium',
+            'terms_accepted' => 'yes',
             'website' => '',
         ])->assertRedirect('/dashboard');
 

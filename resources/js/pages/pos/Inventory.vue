@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import UpgradePromptBanner, { type UpgradeViolation } from '@/components/UpgradePromptBanner.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { apiFetch } from '@/lib/api';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
@@ -7,6 +9,7 @@ type Product = { id: number; name: string; stock_qty: string | number; unit_name
 type Log = { id: number; product: Product | null; user: { name: string } | null; type: string; qty_change: string; qty_after: string; notes: string | null; batch_number: string | null; expiry_date: string | null; created_at: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
 const props = defineProps<{ products: Product[]; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
+const upgradeViolation = ref<UpgradeViolation | null>(null);
 const hasExpiry = props.enabledModules.includes('specialty_expiry');
 const negativeStockProducts = computed(() => props.products.filter((product) => Number(product.stock_qty) < 0));
 const receive = useForm({ product_id: '' as number | '', quantity: 1, purchase_unit: false, batch_number: '', expiry_date: '', notes: '' });
@@ -21,18 +24,31 @@ const previewErrors = ref<string[]>([]);
 const previewLoading = ref(false);
 const commitLoading = ref(false);
 const commitMessage = ref('');
+function captureUpgradeViolation(body: { error?: UpgradeViolation }, status: number): boolean {
+    if ((status === 402 || status === 403) && body.error?.upgrade_required) {
+        upgradeViolation.value = body.error;
+
+        return true;
+    }
+
+    return false;
+}
+
 async function previewImport() {
     if (!importFile.value) return;
     previewLoading.value = true;
     previewErrors.value = [];
+    upgradeViolation.value = null;
     commitMessage.value = '';
     const form = new FormData();
     form.append('file', importFile.value);
     form.append('duplicate_mode', duplicateMode.value);
-    const response = await fetch('/api/csv/inventory/import/preview', { method: 'POST', body: form, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    const response = await apiFetch('/api/csv/inventory/import/preview', { method: 'POST', body: form });
     const body = await response.json();
     if (!response.ok) {
-        previewErrors.value = Object.values(body.errors || {}).flat().map(String);
+        if (!captureUpgradeViolation(body, response.status)) {
+            previewErrors.value = Object.values(body.errors || {}).flat().map(String);
+        }
         previewRows.value = [];
     } else {
         previewRows.value = body.data.rows || [];
@@ -43,22 +59,42 @@ async function commitImport() {
     if (!previewRows.value.length || previewErrors.value.length) return;
     commitLoading.value = true;
     commitMessage.value = '';
-    const response = await fetch('/api/csv/inventory/import/commit', {
+    const response = await apiFetch('/api/csv/inventory/import/commit', {
         method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rows: previewRows.value, duplicate_mode: duplicateMode.value }),
     });
     const body = await response.json();
     commitLoading.value = false;
     if (!response.ok) {
-        commitMessage.value = Object.values(body.errors || {}).flat().join(' ') || 'Import rolled back.';
+        if (!captureUpgradeViolation(body, response.status)) {
+            commitMessage.value = Object.values(body.errors || {}).flat().join(' ') || 'Import rolled back.';
+        }
         return;
     }
     commitMessage.value = `Created ${body.data.created}; updated ${body.data.updated}; skipped ${body.data.skipped}.`;
     router.reload({ only: ['products', 'logs'] });
 }
-function downloadInventory() {
-    window.location.href = '/api/csv/inventory/export';
+async function downloadInventory() {
+    upgradeViolation.value = null;
+    const response = await apiFetch('/api/csv/inventory/export', {
+        headers: { Accept: 'text/csv, application/json' },
+    });
+    if (!response.ok) {
+        const body = await response.json();
+        if (!captureUpgradeViolation(body, response.status)) {
+            previewErrors.value = Object.values(body.errors || {}).flat().map(String);
+        }
+
+        return;
+    }
+
+    const downloadUrl = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement('a');
+    anchor.href = downloadUrl;
+    anchor.download = 'inventory.csv';
+    anchor.click();
+    URL.revokeObjectURL(downloadUrl);
 }
 </script>
 
@@ -73,6 +109,7 @@ function downloadInventory() {
                     <button type="button" class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" @click="importOpen = true">Bulk Import CSV</button>
                 </div>
             </header>
+            <UpgradePromptBanner :violation="upgradeViolation" />
 
             <section v-if="importOpen" class="space-y-4 rounded-xl border bg-card p-5">
                 <div class="flex items-center justify-between gap-3"><h2 class="font-semibold">Inventory Bulk Import</h2><button type="button" class="min-h-11 rounded-md border px-3 text-sm" @click="importOpen = false">Close</button></div>

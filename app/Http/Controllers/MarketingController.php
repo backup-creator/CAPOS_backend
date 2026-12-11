@@ -20,13 +20,16 @@ class MarketingController extends Controller
 
         return Inertia::render('Welcome', [
             'plans' => $plans,
+            'saasPlans' => $this->configuredPlans(),
             'presets' => StoreArchetypes::presets(),
         ]);
     }
 
     public function terms(): Response
     {
-        return Inertia::render('legal/Terms');
+        return Inertia::render('legal/Terms', [
+            'plans' => $this->configuredPlans(),
+        ]);
     }
 
     public function privacy(): Response
@@ -48,7 +51,7 @@ class MarketingController extends Controller
     public function sitemap(): HttpResponse
     {
         $baseUrl = rtrim(config('app.url'), '/');
-        $urls = ['/', '/terms', '/privacy'];
+        $urls = ['/', '/legal/terms', '/legal/privacy'];
         $items = collect($urls)->map(fn (string $path): string => '<url><loc>'.e($baseUrl.$path).'</loc></url>')->implode('');
 
         return response(
@@ -56,5 +59,16 @@ class MarketingController extends Controller
             200,
             ['Content-Type' => 'application/xml; charset=utf-8'],
         );
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function configuredPlans(): array
+    {
+        return collect(config('capos_plans', []))
+            ->map(fn (array $plan, string $code): array => ['code' => $code, ...$plan])
+            ->values()
+            ->all();
     }
 }

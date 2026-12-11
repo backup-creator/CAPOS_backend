@@ -574,6 +574,7 @@ class PosApiTest extends TestCase
             'password_confirmation' => 'StrongPassword123!',
             'plan' => 'free',
             'store_mode' => 'service',
+            'terms_accepted' => 'yes',
             'website' => '',
         ])->assertSessionHasErrors('store_mode');
 
@@ -585,6 +586,7 @@ class PosApiTest extends TestCase
             'password_confirmation' => 'StrongPassword123!',
             'plan' => 'standard',
             'store_mode' => 'restaurant',
+            'terms_accepted' => 'yes',
             'website' => '',
         ])->assertRedirect('/dashboard');
 

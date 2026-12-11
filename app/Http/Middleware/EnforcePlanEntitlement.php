@@ -59,13 +59,19 @@ class EnforcePlanEntitlement
         if ($limitKey !== null && $limitKey !== 'api_calls_per_day') {
             $violation = $service->limitViolation($tenant, $limitKey);
             if ($violation !== null) {
-                if (! $request->expectsJson()) {
-                    $field = match ($limitKey) {
-                        'max_users' => 'user_limit',
-                        'max_skus' => 'sku_limit',
-                        default => $limitKey,
-                    };
+                $field = match ($limitKey) {
+                    'max_users' => 'user_limit',
+                    'max_skus' => 'sku_limit',
+                    default => $limitKey,
+                };
 
+                if ($request->header('X-Inertia')) {
+                    return back()
+                        ->with('upgrade_prompt', $violation['error'])
+                        ->withErrors([$field => [$violation['error']['message']]]);
+                }
+
+                if (! $request->expectsJson()) {
                     throw ValidationException::withMessages([
                         $field => [$violation['error']['message']],
                     ]);

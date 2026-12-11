@@ -10,6 +10,7 @@ use App\Models\TenantSubscription;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -59,6 +60,67 @@ class SaasBillingController extends Controller
             'checkout_session_id' => $sessionId,
             'mode' => 'sandbox_simulated',
         ], 201);
+    }
+
+    public function simulateCheckout(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->role === 'tenant_admin', 403);
+        if (config('capos.payment_mode') !== 'sandbox_simulated') {
+            return response()->json([
+                'error' => [
+                    'code' => 'PAYMENT_MODE_DISABLED',
+                    'message' => 'Simulated checkout is unavailable in the configured payment mode.',
+                ],
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'invoice_id' => ['required', 'integer'],
+            'outcome' => ['required', 'in:succeeded,failed'],
+        ]);
+        $invoice = BillingInvoice::query()
+            ->where('tenant_id', $request->user()->tenant_id)
+            ->findOrFail($data['invoice_id']);
+        $secret = (string) config('capos.payment_webhook_secret', '');
+        if ($secret === '') {
+            return response()->json([
+                'error' => [
+                    'code' => 'SIMULATION_UNAVAILABLE',
+                    'message' => 'Sandbox payment simulation is not configured on the server.',
+                ],
+            ], 503);
+        }
+
+        $payload = [
+            'event' => $data['outcome'] === 'succeeded' ? 'payment.succeeded' : 'payment.failed',
+            'provider_reference' => 'sandbox_'.Str::uuid(),
+            'invoice_number' => $invoice->invoice_number,
+        ];
+        $body = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $signature = hash_hmac('sha256', $body, $secret);
+        $webhookRequest = Request::create(
+            '/api/v1/billing/webhooks/simulated',
+            'POST',
+            [],
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            $body,
+        );
+        $webhookRequest->headers->set('X-Capos-Webhook-Signature', $signature);
+        $webhookResponse = $this->webhook($webhookRequest);
+
+        if ($webhookResponse->getStatusCode() >= HttpResponse::HTTP_BAD_REQUEST) {
+            return $webhookResponse;
+        }
+
+        return response()->json([
+            'result' => $webhookResponse->getData(true),
+            'invoice' => $invoice->fresh(),
+            'subscription' => TenantSubscription::query()
+                ->where('tenant_id', $invoice->tenant_id)
+                ->first(),
+        ]);
     }
 
     public function downgrade(Request $request): JsonResponse

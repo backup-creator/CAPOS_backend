@@ -1,160 +1,493 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { apiFetch } from '@/lib/api';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, onMounted, ref } from 'vue';
 
 type Plan = {
-    id: number;
-    slug: string;
+    code: string;
     name: string;
-    monthly_price: string;
-    annual_price: string;
-    max_users: number | null;
-    max_records_per_month: number;
-    max_storage_mb: number;
-    max_api_calls_per_day: number;
-    reports_level: string;
-    support_tier: string;
-    uptime_sla: string;
+    monthly_price_centavos: number;
+    annual_price_centavos: number;
     trial_days: number;
-    available_modules: string[];
+    limits: Record<string, number | null>;
+    features: Record<string, boolean>;
+    sla_target: string | null;
+    support_tier: string;
 };
-type Preset = { label: string; description: string; icon: string; modules: string[] };
 type Subscription = {
+    plan_code: string;
     status: string;
     billing_cycle: string;
-    current_period_end: string | null;
     trial_ends_at: string | null;
+    current_period_end: string | null;
+    grace_period_ends_at: string | null;
     cancel_at_period_end: boolean;
-    plan: Plan;
+    cancelled_at: string | null;
 } | null;
-type Invoice = { uuid: string; description: string; amount: string; status: string; created_at: string };
+type UsageResponse = {
+    plan: Plan;
+    subscription: Subscription;
+    usage: Record<string, number>;
+    limits: Record<string, number | null>;
+};
+type Invoice = {
+    id: number;
+    invoice_number: string;
+    plan_code: string;
+    billing_cycle: string;
+    amount_centavos: number;
+    status: string;
+    issued_at: string;
+    paid_at: string | null;
+};
+type ApiError = {
+    message?: string;
+    error?: { message?: string };
+    errors?: Record<string, string[]>;
+};
 
 const props = defineProps<{
     tenant: { name: string; status: string };
-    subscription: Subscription;
-    plans: Plan[];
-    presets: Record<string, Preset>;
-    usage: { users: number; monthly_sales: number; storage_bytes: number; api_calls_today: number };
-    invoices: Invoice[];
+    sandboxEnabled: boolean;
 }>();
+const plans = ref<Plan[]>([]);
+const usageData = ref<UsageResponse | null>(null);
+const invoices = ref<Invoice[]>([]);
+const loading = ref(true);
+const processing = ref(false);
+const pageError = ref('');
+const actionError = ref('');
+const actionMessage = ref('');
+const billingCycle = ref<'monthly' | 'annual'>('monthly');
+const checkoutOpen = ref(false);
+const downgradeOpen = ref(false);
+const cancelOpen = ref(false);
+const deleteOpen = ref(false);
+const selectedPlan = ref<Plan | null>(null);
+const checkoutInvoice = ref<Invoice | null>(null);
+const deleteConfirmation = ref('');
 
-const planForm = useForm({ plan: props.subscription?.plan.slug || 'free', billing_cycle: 'monthly', simulate_result: 'success' });
-const deleteForm = useForm({ password: '', confirmation: '' });
-const byteFormat = (bytes: number) => {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
-const peso = (value: string | number) => new Intl.NumberFormat('en-PH', {
-    style: 'currency',
-    currency: 'PHP',
-    maximumFractionDigits: 0,
-}).format(Number(value));
-const planTypeLabels = (plan: Plan) => plan.available_modules.map((module) => props.presets[module]?.label ?? module);
-function choosePlan(plan: Plan) {
-    planForm.plan = plan.slug;
-    planForm.post('/billing/plan', { preserveScroll: true });
+const subscription = computed(() => usageData.value?.subscription ?? null);
+const currentPlanCode = computed(() => usageData.value?.plan.code ?? 'starter_free');
+const currentPlanName = computed(() => usageData.value?.plan.name ?? 'Starter Free');
+const usageRows = computed(() => {
+    const usage = usageData.value?.usage ?? {};
+    const limits = usageData.value?.limits ?? {};
+
+    return [
+        { label: 'Stores', used: usage.stores ?? 0, limit: limits.max_stores ?? null },
+        { label: 'Users', used: usage.users ?? 0, limit: limits.max_users ?? null },
+        { label: 'Active SKUs', used: usage.active_skus ?? 0, limit: limits.max_skus ?? null },
+        { label: 'API Calls Today', used: usage.api_calls_today ?? 0, limit: limits.api_calls_per_day ?? null },
+    ];
+});
+
+function peso(centavos: number): string {
+    return new Intl.NumberFormat('en-PH', {
+        style: 'currency',
+        currency: 'PHP',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(centavos / 100);
 }
-function cancelPlan() {
-    router.post('/billing/cancel', {}, { preserveScroll: true });
+
+function dateLabel(value: string | null): string {
+    return value ? new Date(value).toLocaleString() : '—';
 }
+
+function displayLimit(value: number | null): string {
+    return value === null ? 'Unlimited' : value.toLocaleString();
+}
+
+function progressWidth(used: number, limit: number | null): string {
+    return limit === null ? '0%' : `${Math.min(100, Math.round((used / Math.max(limit, 1)) * 100))}%`;
+}
+
+function planLabel(code: string): string {
+    return plans.value.find((plan) => plan.code === code)?.name ?? code.replaceAll('_', ' ');
+}
+
+function isDowngrade(plan: Plan): boolean {
+    const currentIndex = plans.value.findIndex((item) => item.code === currentPlanCode.value);
+    const selectedIndex = plans.value.findIndex((item) => item.code === plan.code);
+
+    return selectedIndex >= 0 && currentIndex >= 0 && selectedIndex < currentIndex;
+}
+
+function errorMessage(error: ApiError): string {
+    const validationMessage = Object.values(error.errors ?? {}).flat()[0];
+
+    return error.error?.message ?? validationMessage ?? error.message ?? 'The request could not be completed.';
+}
+
+async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+    const response = await apiFetch(url, init);
+    const body = await response.json() as T & ApiError;
+    if (!response.ok) {
+        throw new Error(errorMessage(body));
+    }
+
+    return body;
+}
+
+async function loadData(): Promise<void> {
+    loading.value = true;
+    pageError.value = '';
+    try {
+        const [planResponse, usageResponse, invoiceResponse] = await Promise.all([
+            requestJson<{ plans: Plan[] }>('/api/v1/plans'),
+            requestJson<UsageResponse>('/api/v1/tenant/usage'),
+            requestJson<{ invoices: Invoice[] }>('/api/v1/billing/invoices'),
+        ]);
+        plans.value = planResponse.plans;
+        usageData.value = usageResponse;
+        invoices.value = invoiceResponse.invoices;
+    } catch (error) {
+        pageError.value = error instanceof Error ? error.message : 'Unable to load billing details.';
+    } finally {
+        loading.value = false;
+    }
+}
+
+function openPlanAction(plan: Plan): void {
+    if (plan.code === currentPlanCode.value) return;
+
+    selectedPlan.value = plan;
+    actionError.value = '';
+    actionMessage.value = '';
+    if (isDowngrade(plan)) {
+        downgradeOpen.value = true;
+        return;
+    }
+
+    void startCheckout(plan);
+}
+
+async function startCheckout(plan: Plan): Promise<void> {
+    processing.value = true;
+    pageError.value = '';
+    actionError.value = '';
+    try {
+        const result = await requestJson<{ invoice: Invoice }>('/api/v1/billing/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan_code: plan.code, billing_cycle: billingCycle.value }),
+        });
+        checkoutInvoice.value = result.invoice;
+        checkoutOpen.value = true;
+        await loadData();
+    } catch (error) {
+        actionError.value = error instanceof Error ? error.message : 'Unable to create a sandbox invoice.';
+    } finally {
+        processing.value = false;
+    }
+}
+
+async function simulatePayment(outcome: 'succeeded' | 'failed'): Promise<void> {
+    if (!checkoutInvoice.value) return;
+
+    processing.value = true;
+    actionError.value = '';
+    try {
+        await requestJson('/api/v1/billing/checkout/simulate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ invoice_id: checkoutInvoice.value.id, outcome }),
+        });
+        actionMessage.value = outcome === 'succeeded'
+            ? 'Sandbox payment succeeded. Your plan is now active.'
+            : 'Sandbox payment failed. The subscription is past due and its grace period has started.';
+        checkoutOpen.value = false;
+        checkoutInvoice.value = null;
+        await loadData();
+        router.reload({ only: ['saasStatus'], preserveScroll: true });
+    } catch (error) {
+        actionError.value = error instanceof Error ? error.message : 'Unable to simulate this payment outcome.';
+    } finally {
+        processing.value = false;
+    }
+}
+
+async function confirmDowngrade(): Promise<void> {
+    if (!selectedPlan.value) return;
+
+    processing.value = true;
+    actionError.value = '';
+    try {
+        await requestJson('/api/v1/billing/downgrade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan_code: selectedPlan.value.code }),
+        });
+        downgradeOpen.value = false;
+        actionMessage.value = `Plan changed to ${selectedPlan.value.name}. Historical sales and products remain intact.`;
+        await loadData();
+        router.reload({ only: ['saasStatus'], preserveScroll: true });
+    } catch (error) {
+        actionError.value = error instanceof Error ? error.message : 'Unable to change the plan.';
+    } finally {
+        processing.value = false;
+    }
+}
+
+async function confirmCancellation(): Promise<void> {
+    processing.value = true;
+    actionError.value = '';
+    try {
+        await requestJson('/api/v1/billing/cancel', { method: 'POST' });
+        cancelOpen.value = false;
+        actionMessage.value = 'Cancellation is scheduled. Historical sales and products remain intact.';
+        await loadData();
+    } catch (error) {
+        actionError.value = error instanceof Error ? error.message : 'Unable to schedule cancellation.';
+    } finally {
+        processing.value = false;
+    }
+}
+
+async function deleteTenant(): Promise<void> {
+    if (deleteConfirmation.value !== 'DELETE_TENANT') return;
+
+    processing.value = true;
+    actionError.value = '';
+    try {
+        await requestJson('/api/v1/tenant/account', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ confirm: deleteConfirmation.value }),
+        });
+        router.post(route('logout'), {}, {
+            onFinish: () => {
+                window.location.href = '/';
+            },
+        });
+    } catch (error) {
+        actionError.value = error instanceof Error ? error.message : 'Unable to delete the tenant account.';
+    } finally {
+        processing.value = false;
+    }
+}
+
+onMounted(loadData);
 </script>
 
 <template>
-    <Head title="Plan & Billing" />
-    <AppLayout :breadcrumbs="[{ title: 'Plan & Billing', href: '/billing' }]">
-        <main class="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-            <header>
-                <h1 class="text-2xl font-semibold">Plan & billing</h1>
-                <p class="text-sm text-muted-foreground">{{ tenant.name }} · Sandbox billing only; no real payments are collected.</p>
+    <Head title="Billing & Plan" />
+    <AppLayout :breadcrumbs="[{ title: 'Billing & Plan', href: '/billing' }]">
+        <main class="mx-auto max-w-7xl space-y-6 p-4 md:p-6">
+            <header class="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-semibold">Billing &amp; Plan</h1>
+                    <p class="text-sm text-muted-foreground">{{ tenant.name }} · Test Mode — No Real Payment Processed</p>
+                </div>
+                <div class="flex flex-wrap gap-3 text-sm">
+                    <Link href="/legal/terms" class="underline underline-offset-2">Terms</Link>
+                    <Link href="/legal/privacy" class="underline underline-offset-2">Privacy notice</Link>
+                </div>
             </header>
 
-            <section class="grid gap-4 md:grid-cols-2">
-                <article class="rounded-xl border bg-card p-5">
-                    <p class="text-sm text-muted-foreground">Current plan</p>
-                    <h2 class="mt-1 text-2xl font-semibold">{{ subscription?.plan.name || 'No plan' }}</h2>
-                    <p class="mt-2 capitalize">{{ subscription?.status || 'not configured' }} · {{ subscription?.billing_cycle || '—' }}</p>
-                    <p v-if="subscription?.trial_ends_at" class="mt-1 text-sm text-muted-foreground">Trial ends {{ new Date(subscription.trial_ends_at).toLocaleDateString() }}</p>
-                    <p v-else-if="subscription?.current_period_end" class="mt-1 text-sm text-muted-foreground">Current period ends {{ new Date(subscription.current_period_end).toLocaleDateString() }}</p>
-                    <p v-if="subscription?.cancel_at_period_end" class="mt-2 text-sm text-amber-700">Cancellation is scheduled at period end.</p>
-                    <button v-if="subscription && subscription.plan.slug !== 'free' && !subscription.cancel_at_period_end" class="mt-4 rounded-md border px-3 py-2 text-sm" @click="cancelPlan">Schedule cancellation</button>
-                </article>
-                <article class="rounded-xl border bg-card p-5">
-                    <h2 class="font-semibold">Current usage</h2>
-                    <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
-                        <div><dt class="text-muted-foreground">Staff accounts</dt><dd class="font-semibold">{{ usage.users }}</dd></div>
-                        <div><dt class="text-muted-foreground">Sales this month</dt><dd class="font-semibold">{{ usage.monthly_sales.toLocaleString() }}</dd></div>
-                        <div><dt class="text-muted-foreground">Workspace storage</dt><dd class="font-semibold">{{ byteFormat(usage.storage_bytes) }}</dd></div>
-                        <div><dt class="text-muted-foreground">API calls today</dt><dd class="font-semibold">{{ usage.api_calls_today.toLocaleString() }}</dd></div>
-                    </dl>
-                </article>
-            </section>
+            <p v-if="pageError" class="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{{ pageError }}</p>
+            <p v-if="actionMessage" class="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100" role="status">{{ actionMessage }}</p>
+            <p v-if="actionError" class="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{{ actionError }}</p>
 
-            <section class="rounded-xl border bg-card p-5">
-                <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div><h2 class="text-lg font-semibold">Choose a plan</h2><p class="text-sm text-muted-foreground">Compare usage limits and available business types. Any checkout result is simulated and recorded as a sandbox invoice.</p></div>
-                    <div class="grid gap-1 text-sm">
-                        <label for="billing-cycle">Billing cycle</label>
-                        <select id="billing-cycle" v-model="planForm.billing_cycle" class="rounded-md border bg-background px-3 py-2">
-                            <option value="monthly">Monthly</option><option value="annual">Annual</option>
-                        </select>
-                    </div>
-                </div>
-                <label class="mt-4 flex items-center gap-2 text-sm">
-                    <input v-model="planForm.simulate_result" type="checkbox" true-value="failure" false-value="success">
-                    Simulate a failed sandbox payment (3-day grace period)
-                </label>
-                <div class="mt-5 grid gap-4 lg:grid-cols-3">
-                    <article v-for="plan in plans" :key="plan.id" class="flex flex-col rounded-lg border p-4">
-                        <h3 class="font-semibold">{{ plan.name }}</h3>
-                        <p class="mt-2 text-2xl font-bold">{{ peso(planForm.billing_cycle === 'annual' ? plan.annual_price : plan.monthly_price) }}
-                            <span class="text-sm font-normal text-muted-foreground">/ {{ planForm.billing_cycle === 'annual' ? 'year' : 'month' }}</span>
-                        </p>
-                        <ul class="mt-4 flex-1 space-y-2 text-sm text-muted-foreground">
-                            <li>{{ plan.max_users ?? 'Unlimited' }} staff</li>
-                            <li>{{ Number(plan.max_records_per_month).toLocaleString() }} sales / month</li>
-                            <li>{{ plan.max_storage_mb >= 1024 ? `${(plan.max_storage_mb / 1024).toFixed(0)} GB` : `${plan.max_storage_mb} MB` }} storage</li>
-                            <li>{{ Number(plan.max_api_calls_per_day).toLocaleString() }} API calls / day</li>
-                            <li>{{ plan.reports_level === 'full' ? 'Full' : 'Basic' }} reports · {{ plan.support_tier }} support</li>
-                            <li><span class="font-medium text-foreground">Business types:</span> {{ planTypeLabels(plan).join(', ') || 'None configured' }}</li>
-                        </ul>
-                        <button class="mt-5 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50" :disabled="planForm.processing" @click="choosePlan(plan)">
-                            Select {{ plan.name }}
+            <p v-if="loading" class="rounded-xl border p-6 text-sm text-muted-foreground">Loading your plan and usage...</p>
+            <template v-else-if="usageData">
+                <section class="grid gap-4 lg:grid-cols-[1fr_2fr]">
+                    <article class="space-y-4 rounded-xl border bg-card p-5">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <p class="text-sm text-muted-foreground">Current plan</p>
+                                <h2 class="mt-1 text-2xl font-semibold">{{ currentPlanName }}</h2>
+                            </div>
+                            <span class="rounded-full border px-3 py-1 text-sm font-medium capitalize">{{ subscription?.status ?? 'not configured' }}</span>
+                        </div>
+                        <dl class="grid gap-2 text-sm">
+                            <div class="flex justify-between gap-3"><dt class="text-muted-foreground">Billing cycle</dt><dd class="capitalize">{{ subscription?.billing_cycle ?? '—' }}</dd></div>
+                            <div v-if="subscription?.trial_ends_at" class="flex justify-between gap-3"><dt class="text-muted-foreground">Trial ends</dt><dd>{{ dateLabel(subscription.trial_ends_at) }}</dd></div>
+                            <div v-else class="flex justify-between gap-3"><dt class="text-muted-foreground">Renewal / period end</dt><dd>{{ dateLabel(subscription?.current_period_end ?? null) }}</dd></div>
+                            <div v-if="subscription?.grace_period_ends_at" class="flex justify-between gap-3"><dt class="text-muted-foreground">Grace period ends</dt><dd>{{ dateLabel(subscription.grace_period_ends_at) }}</dd></div>
+                            <div v-if="subscription?.cancel_at_period_end" class="rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">Cancellation is scheduled for the end of the current period.</div>
+                        </dl>
+                        <button
+                            v-if="subscription && currentPlanCode !== 'starter_free' && !subscription.cancel_at_period_end"
+                            type="button"
+                            class="min-h-11 rounded-md border px-4 py-2 text-sm font-medium"
+                            @click="cancelOpen = true; actionError = ''"
+                        >
+                            Cancel subscription
                         </button>
                     </article>
-                </div>
-            </section>
 
-            <section class="rounded-xl border bg-card p-5">
-                <h2 class="text-lg font-semibold">Sandbox invoices</h2>
-                <div class="mt-3 overflow-x-auto">
-                    <table class="w-full min-w-[560px] text-left text-sm">
-                        <thead class="border-b text-muted-foreground"><tr><th class="py-2">Date</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead>
-                        <tbody class="divide-y">
-                            <tr v-for="invoice in invoices" :key="invoice.uuid">
-                                <td class="py-3">{{ new Date(invoice.created_at).toLocaleDateString() }}</td><td>{{ invoice.description }}</td>
-                                <td>{{ peso(invoice.amount) }}</td><td class="capitalize">{{ invoice.status }}</td>
-                            </tr>
-                            <tr v-if="!invoices.length"><td colspan="4" class="py-5 text-muted-foreground">No invoices yet.</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                    <article class="space-y-4 rounded-xl border bg-card p-5">
+                        <div>
+                            <h2 class="font-semibold">Live usage</h2>
+                            <p class="text-sm text-muted-foreground">Current usage compared with {{ currentPlanName }} limits.</p>
+                        </div>
+                        <div v-for="row in usageRows" :key="row.label" class="space-y-2">
+                            <div class="flex justify-between gap-3 text-sm">
+                                <span>{{ row.label }}</span>
+                                <strong>{{ row.used.toLocaleString() }} / {{ displayLimit(row.limit) }}</strong>
+                            </div>
+                            <div class="h-2 overflow-hidden rounded-full bg-muted" :aria-label="`${row.label} usage`">
+                                <div v-if="row.limit !== null" class="h-full rounded-full bg-primary" :style="{ width: progressWidth(row.used, row.limit) }"></div>
+                            </div>
+                        </div>
+                    </article>
+                </section>
 
-            <section class="rounded-xl border border-rose-200 bg-rose-50/50 p-5">
-                <h2 class="font-semibold text-rose-900">Export or delete workspace data</h2>
-                <p class="mt-1 text-sm text-muted-foreground">Download operational data, or disable this workspace and queue deletion after a 30-day recovery period.</p>
-                <div class="mt-4 flex flex-wrap gap-3">
-                    <a href="/account/export?format=json" class="rounded-md border bg-background px-3 py-2 text-sm">Download JSON</a>
-                    <a href="/account/export?format=csv" class="rounded-md border bg-background px-3 py-2 text-sm">Download CSV</a>
-                </div>
-                <form class="mt-5 grid gap-3 sm:grid-cols-3" @submit.prevent="deleteForm.delete('/account')">
-                    <label class="grid gap-1 text-sm">Confirm password<input v-model="deleteForm.password" type="password" autocomplete="current-password" required class="rounded-md border bg-background px-3 py-2"></label>
-                    <label class="grid gap-1 text-sm">Type DELETE<input v-model="deleteForm.confirmation" required class="rounded-md border bg-background px-3 py-2"></label>
-                    <button class="self-end rounded-md bg-rose-700 px-3 py-2 text-sm font-medium text-white" :disabled="deleteForm.processing">Request deletion</button>
-                    <p v-if="deleteForm.errors.password" class="text-sm text-rose-800">{{ deleteForm.errors.password }}</p>
-                    <p v-if="deleteForm.errors.confirmation" class="text-sm text-rose-800">{{ deleteForm.errors.confirmation }}</p>
-                </form>
-            </section>
+                <section class="space-y-4 rounded-xl border bg-card p-5">
+                    <div class="flex flex-wrap items-end justify-between gap-4">
+                        <div>
+                            <h2 class="text-lg font-semibold">Choose a plan</h2>
+                            <p class="text-sm text-muted-foreground">Upgrades are fulfilled through the signed sandbox webhook flow. No card details are requested.</p>
+                        </div>
+                        <label class="grid gap-1 text-sm">
+                            Billing cycle
+                            <select v-model="billingCycle" class="min-h-11 rounded-md border bg-background px-3">
+                                <option value="monthly">Monthly</option>
+                                <option value="annual">Annual</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p v-if="!sandboxEnabled" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+                        Sandbox checkout is disabled for this deployment.
+                    </p>
+                    <div class="grid gap-4 lg:grid-cols-3">
+                        <article v-for="plan in plans" :key="plan.code" class="flex flex-col rounded-xl border p-4" :class="plan.code === currentPlanCode ? 'border-primary ring-1 ring-primary' : ''">
+                            <div class="flex items-start justify-between gap-3">
+                                <h3 class="font-semibold">{{ plan.name }}</h3>
+                                <span v-if="plan.code === currentPlanCode" class="rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">Current</span>
+                            </div>
+                            <p class="mt-3 text-2xl font-bold">
+                                {{ peso(billingCycle === 'annual' ? plan.annual_price_centavos : plan.monthly_price_centavos) }}
+                                <span class="text-sm font-normal text-muted-foreground">/ {{ billingCycle === 'annual' ? 'year' : 'month' }}</span>
+                            </p>
+                            <ul class="mt-4 flex-1 space-y-2 text-sm text-muted-foreground">
+                                <li>{{ displayLimit(plan.limits.max_users ?? null) }} users</li>
+                                <li>{{ displayLimit(plan.limits.max_stores ?? null) }} stores</li>
+                                <li>{{ displayLimit(plan.limits.max_skus ?? null) }} active SKUs</li>
+                                <li>{{ displayLimit(plan.limits.api_calls_per_day ?? null) }} API calls / day</li>
+                                <li>{{ displayLimit(plan.limits.storage_mb ?? null) }} storage MB</li>
+                                <li>{{ plan.trial_days ? `${plan.trial_days} day trial` : 'No free trial' }}</li>
+                                <li>{{ plan.sla_target ?? 'No SLA target' }} · {{ plan.support_tier }}</li>
+                                <li v-for="(enabled, feature) in plan.features" :key="feature">{{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}</li>
+                            </ul>
+                            <button
+                                type="button"
+                                class="mt-5 min-h-11 rounded-md border px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                                :disabled="processing || plan.code === currentPlanCode || (!sandboxEnabled && plan.code !== 'starter_free')"
+                                @click="openPlanAction(plan)"
+                            >
+                                {{ plan.code === currentPlanCode ? 'Current plan' : isDowngrade(plan) ? 'Change plan' : 'Upgrade / Pay (Sandbox)' }}
+                            </button>
+                        </article>
+                    </div>
+                </section>
+
+                <section class="space-y-3 rounded-xl border bg-card p-5">
+                    <div>
+                        <h2 class="text-lg font-semibold">Invoice &amp; payment history</h2>
+                        <p class="text-sm text-muted-foreground">Sandbox invoices only; no real payment method is stored.</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[760px] text-left text-sm">
+                            <thead class="border-b text-muted-foreground">
+                                <tr><th class="py-2">Invoice</th><th>Plan</th><th>Cycle</th><th>Amount</th><th>Status</th><th>Issued</th><th>Paid</th></tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-for="invoice in invoices" :key="invoice.id">
+                                    <td class="py-3 font-medium">{{ invoice.invoice_number }}</td>
+                                    <td>{{ planLabel(invoice.plan_code) }}</td>
+                                    <td class="capitalize">{{ invoice.billing_cycle }}</td>
+                                    <td>{{ peso(invoice.amount_centavos) }}</td>
+                                    <td><span class="rounded-full border px-2 py-1 capitalize">{{ invoice.status }}</span></td>
+                                    <td>{{ dateLabel(invoice.issued_at) }}</td>
+                                    <td>{{ dateLabel(invoice.paid_at) }}</td>
+                                </tr>
+                                <tr v-if="!invoices.length"><td colspan="7" class="py-6 text-center text-muted-foreground">No invoices yet.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="space-y-4 rounded-xl border border-rose-300 bg-rose-50/50 p-5 dark:border-rose-900 dark:bg-rose-950/30">
+                    <div>
+                        <h2 class="font-semibold text-rose-900 dark:text-rose-100">Data ownership and account controls</h2>
+                        <p class="mt-1 text-sm text-muted-foreground">Export your records or delete this tenant account. Deletion anonymizes credentials and revokes tokens; historical products and sales are preserved.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-3">
+                        <a href="/api/v1/tenant/export-data" class="inline-flex min-h-11 items-center rounded-md border bg-background px-4 py-2 text-sm font-medium">Download Tenant Data Export (JSON)</a>
+                        <button type="button" class="min-h-11 rounded-md border border-rose-700 px-4 py-2 text-sm font-semibold text-rose-800 dark:text-rose-100" @click="deleteOpen = true; actionError = ''; deleteConfirmation = ''">Delete Tenant Account</button>
+                    </div>
+                </section>
+            </template>
+            <footer class="flex flex-wrap justify-center gap-4 border-t pt-5 text-sm text-muted-foreground">
+                <Link href="/legal/terms" class="underline underline-offset-2">Terms of Service</Link>
+                <Link href="/legal/privacy" class="underline underline-offset-2">RA 10173 Privacy Notice</Link>
+            </footer>
         </main>
+
+        <div v-if="checkoutOpen && checkoutInvoice" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+            <section class="w-full max-w-lg space-y-4 rounded-xl border bg-background p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+                <div>
+                    <h2 id="checkout-title" class="text-xl font-semibold">Test Mode — No Real Payment Processed</h2>
+                    <p class="mt-2 text-sm text-muted-foreground">Invoice {{ checkoutInvoice.invoice_number }} · {{ planLabel(checkoutInvoice.plan_code) }} · {{ peso(checkoutInvoice.amount_centavos) }}</p>
+                    <p class="mt-2 text-sm">Choose a simulated outcome. No card or bank information is collected.</p>
+                </div>
+                <p v-if="actionError" class="text-sm text-destructive" role="alert">{{ actionError }}</p>
+                <div class="flex flex-wrap justify-end gap-3">
+                    <button type="button" class="min-h-11 rounded-md border px-4 py-2 text-sm" :disabled="processing" @click="checkoutOpen = false">Close</button>
+                    <button type="button" class="min-h-11 rounded-md border border-rose-700 px-4 py-2 text-sm font-medium text-rose-800 disabled:opacity-50" :disabled="processing" @click="simulatePayment('failed')">Simulate Payment Failed</button>
+                    <button type="button" class="min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" :disabled="processing" @click="simulatePayment('succeeded')">Simulate Payment Succeeded</button>
+                </div>
+            </section>
+        </div>
+
+        <div v-if="downgradeOpen && selectedPlan" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+            <section class="w-full max-w-lg space-y-4 rounded-xl border bg-background p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="downgrade-title">
+                <div>
+                    <h2 id="downgrade-title" class="text-xl font-semibold">Change to {{ selectedPlan.name }}?</h2>
+                    <p class="mt-2 text-sm leading-6 text-muted-foreground">This changes plan entitlements. Under the Zero Data Hostage policy, historical sales and products are not deleted.</p>
+                </div>
+                <p v-if="actionError" class="text-sm text-destructive" role="alert">{{ actionError }}</p>
+                <div class="flex justify-end gap-3">
+                    <button type="button" class="min-h-11 rounded-md border px-4 py-2 text-sm" @click="downgradeOpen = false">Keep current plan</button>
+                    <button type="button" class="min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" :disabled="processing" @click="confirmDowngrade">Confirm downgrade</button>
+                </div>
+            </section>
+        </div>
+
+        <div v-if="cancelOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+            <section class="w-full max-w-lg space-y-4 rounded-xl border bg-background p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+                <div>
+                    <h2 id="cancel-title" class="text-xl font-semibold">Cancel subscription?</h2>
+                    <p class="mt-2 text-sm leading-6 text-muted-foreground">Cancellation is scheduled for the end of the current period. The Zero Data Hostage policy preserves historical sales and products.</p>
+                </div>
+                <p v-if="actionError" class="text-sm text-destructive" role="alert">{{ actionError }}</p>
+                <div class="flex justify-end gap-3">
+                    <button type="button" class="min-h-11 rounded-md border px-4 py-2 text-sm" @click="cancelOpen = false">Keep subscription</button>
+                    <button type="button" class="min-h-11 rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" :disabled="processing" @click="confirmCancellation">Confirm cancellation</button>
+                </div>
+            </section>
+        </div>
+
+        <div v-if="deleteOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation">
+            <section class="w-full max-w-lg space-y-4 rounded-xl border bg-background p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+                <div>
+                    <h2 id="delete-title" class="text-xl font-semibold text-rose-800 dark:text-rose-100">Delete tenant account</h2>
+                    <p class="mt-2 text-sm leading-6 text-muted-foreground">This immediately disables the tenant, anonymizes user credentials, and revokes tokens. Historical sales and products remain preserved. This action cannot be undone.</p>
+                </div>
+                <label class="grid gap-2 text-sm font-medium">
+                    Type DELETE_TENANT to confirm
+                    <input v-model="deleteConfirmation" autocomplete="off" class="min-h-11 rounded-md border bg-background px-3" required>
+                </label>
+                <p v-if="actionError" class="text-sm text-destructive" role="alert">{{ actionError }}</p>
+                <div class="flex justify-end gap-3">
+                    <button type="button" class="min-h-11 rounded-md border px-4 py-2 text-sm" @click="deleteOpen = false">Cancel</button>
+                    <button type="button" class="min-h-11 rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" :disabled="processing || deleteConfirmation !== 'DELETE_TENANT'" @click="deleteTenant">Delete tenant</button>
+                </div>
+            </section>
+        </div>
     </AppLayout>
 </template>

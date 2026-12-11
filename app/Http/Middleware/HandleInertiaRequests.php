@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Tenant;
+use App\Models\TenantSubscription;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -37,13 +39,27 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
+        $user = $request->user();
+        $saasStatus = null;
+        if ($user?->tenant_id) {
+            $tenant = Tenant::withTrashed()->find($user->tenant_id);
+            $subscription = TenantSubscription::query()->where('tenant_id', $user->tenant_id)->first();
+            $saasStatus = [
+                'tenant_status' => $tenant?->status,
+                'subscription_status' => $subscription?->status,
+                'grace_period_ends_at' => $subscription?->grace_period_ends_at?->toIso8601String(),
+            ];
+        }
 
         return array_merge(parent::share($request), [
-            ...parent::share($request),
             'name' => config('app.name'),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user,
+            ],
+            'saasStatus' => $saasStatus,
+            'flash' => [
+                'upgradePrompt' => fn () => $request->session()->get('upgrade_prompt'),
             ],
             'isMobileWebview' => (bool) $request->session()->get('ca_pos_mobile_webview', false)
                 || str_contains($request->userAgent() ?? '', 'CA-POS-Mobile'),

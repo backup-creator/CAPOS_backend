@@ -17,6 +17,11 @@ use Inertia\Response;
 
 class PlatformAdminController extends Controller
 {
+    public function tenants(): Response
+    {
+        return Inertia::render('saas/PlatformAdmin');
+    }
+
     public function index(EntitlementService $entitlements): Response
     {
         $tenants = Tenant::query()->with(['subscriptions.plan'])->latest()->paginate(25);

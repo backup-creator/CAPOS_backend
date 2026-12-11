@@ -29,6 +29,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->statefulApi();
+
         $trustedProxies = env('TRUSTED_PROXIES');
         $middleware->trustProxies(
             at: $trustedProxies ? array_map('trim', explode(',', $trustedProxies)) : null,

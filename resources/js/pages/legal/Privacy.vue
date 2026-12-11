@@ -1,23 +1,52 @@
 <script setup lang="ts">
 import MarketingLayout from '@/layouts/MarketingLayout.vue';
-import { Head } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 </script>
 
 <template>
-    <Head title="CA-POS Privacy Notice">
-        <meta name="description" content="How CA-POS handles workspace, store, staff and operational data under the Philippine Data Privacy Act." />
+    <Head title="CA-POS RA 10173 Privacy Notice">
+        <meta name="description" content="CA-POS privacy notice for tenant and store data under the Philippine Data Privacy Act of 2012." />
     </Head>
     <MarketingLayout>
-        <main class="mx-auto max-w-3xl px-5 py-14">
-            <h1 class="text-3xl font-bold">Privacy Notice</h1>
-            <p class="mt-2 text-sm text-muted-foreground">Effective date: January 1, 2026 · Designed with the Philippine Data Privacy Act of 2012 (RA 10173) in mind.</p>
-            <section class="mt-8 space-y-6 leading-7">
-                <div><h2 class="text-xl font-semibold">Data we handle</h2><p class="mt-2">Workspace administrators provide store profile details and account information. The POS stores staff profiles, product and inventory records, shift activity, sales, payments and audit history needed to operate the service.</p></div>
-                <div><h2 class="text-xl font-semibold">Purpose and access</h2><p class="mt-2">We use this information to provide authentication, offline synchronization, inventory and reporting features, enforce plan limits, prevent misuse and maintain an audit trail. Tenant boundaries restrict each workspace to its own business data.</p></div>
-                <div><h2 class="text-xl font-semibold">Cookies and analytics</h2><p class="mt-2">Essential session and security storage is used to operate the app. No third-party analytics or advertising tags are active in this MVP. Optional analytics consent is recorded, but no analytics service is contacted.</p></div>
-                <div><h2 class="text-xl font-semibold">Retention and security</h2><p class="mt-2">We apply access controls, tenant isolation, request security headers and audit records. A deletion request disables the workspace immediately; account details are anonymized after a 30-day recovery period. Immutable sales records may be retained when required for operational audit integrity.</p></div>
-                <div><h2 class="text-xl font-semibold">Your choices</h2><p class="mt-2">An authorized workspace administrator can download workspace data in JSON or CSV format and request account deletion from the billing page. Requests to access, correct or object to personal data can be raised with the service operator.</p></div>
-                <div><h2 class="text-xl font-semibold">Data controller</h2><p class="mt-2">For a self-hosted deployment, the store operator controls the store data and is responsible for publishing a locally appropriate privacy contact and retention policy.</p></div>
+        <main class="mx-auto max-w-3xl space-y-8 px-5 py-14 leading-7">
+            <header class="space-y-2">
+                <h1 class="text-3xl font-bold">Privacy Notice</h1>
+                <p class="text-sm text-muted-foreground">Effective date: January 1, 2026 · Philippine Data Privacy Act of 2012 (Republic Act No. 10173)</p>
+            </header>
+
+            <section class="space-y-6">
+                <div>
+                    <h2 class="text-xl font-semibold">Who is responsible for personal data?</h2>
+                    <p class="mt-2">The organization that creates a CA-POS tenant is the Personal Information Controller (PIC) for its customers', staff members', and business records. The CA-POS cloud operator acts as a Personal Information Processor (PIP), processing tenant data only to provide, secure, and support the service under the tenant's instructions and applicable law. Self-hosted operators control their own deployments.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">Information collected and purposes</h2>
+                    <p class="mt-2">The service collects organization and store names, account names and email addresses, authentication credentials, product and inventory records, sales, shift and payment-method records, support details, security logs, and subscription usage. This information is used for authentication, offline synchronization, POS operations, reporting, tenant isolation, billing simulation, support, fraud prevention, and service security. The service does not collect real card numbers for sandbox billing.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">PINs and security safeguards</h2>
+                    <p class="mt-2">Raw POS PINs are not stored. PIN verification data is held as derived credentials rather than readable PIN values. Access is scoped by tenant, administrator and staff roles are separated, credentials are protected, and security-relevant activity is audited. No security measure can guarantee absolute security; tenant administrators should use strong passwords and promptly remove access that is no longer needed.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">Retention and deletion timelines</h2>
+                    <p class="mt-2">When an authorized tenant administrator confirms account deletion, the service immediately revokes API tokens, disables user accounts, anonymizes user credentials, and marks the tenant deleted. Historical sales, products, and related operational records are preserved rather than erased by this action. Their retention is governed by the tenant's legal and accounting obligations and the operator's retention policy. Backup copies follow the applicable hosting deployment's backup schedule; the application does not define a universal backup-erasure period.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">Data subject rights</h2>
+                    <p class="mt-2">Subject to the conditions and exceptions in RA 10173, data subjects may request access, correction, erasure or blocking, object to processing, seek damages, obtain data portability, or lodge a complaint with the National Privacy Commission. Individuals should first contact the tenant organization that controls the data. The tenant administrator can use the self-service tools below to respond to appropriate requests.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">Cookies and service providers</h2>
+                    <p class="mt-2">Essential session and security storage is used to operate the application. Hosting, email, and infrastructure providers may process information on the operator's behalf subject to the applicable deployment arrangements. Optional analytics are not required to use core POS functionality.</p>
+                </div>
+                <div>
+                    <h2 class="text-xl font-semibold">Contact and self-service</h2>
+                    <p class="mt-2">For a data access, correction, objection, or privacy concern, contact the tenant administrator or the service operator through the contact channel configured for the deployment. Tenant administrators can download the tenant JSON export or request account deletion from the authenticated Billing &amp; Plan page.</p>
+                    <div class="mt-4 flex flex-wrap gap-3">
+                        <Link href="/billing" class="rounded-md border px-4 py-2 text-sm font-medium">Open Billing &amp; Plan</Link>
+                        <Link href="/legal/terms" class="rounded-md border px-4 py-2 text-sm font-medium">Subscription Terms</Link>
+                    </div>
+                </div>
             </section>
         </main>
     </MarketingLayout>
