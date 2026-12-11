@@ -4,11 +4,14 @@
 !.env.example
 .phpunit.cache
 .phpunit.result.cache
+database/*.sqlite
+database/*.sqlite-*
 node_modules
 vendor
 public/build
 public/hot
 public/storage
+storage/framework/testing/*
 storage/logs/*
 storage/framework/cache/*
 storage/framework/sessions/*

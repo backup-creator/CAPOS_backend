@@ -7,6 +7,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "ext-sodium": "*",
         "filament/filament": "5.12.5",
         "inertiajs/inertia-laravel": "^2.0",
         "laravel/framework": "^12.0",

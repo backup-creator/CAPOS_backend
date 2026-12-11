@@ -10,7 +10,7 @@ class ForceHttps
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (config('app.force_https') && ! $request->isSecure()) {
+        if ((config('app.env') === 'production' || config('app.force_https')) && ! $request->isSecure()) {
             return redirect()->secure($request->getRequestUri(), 308);
         }
 

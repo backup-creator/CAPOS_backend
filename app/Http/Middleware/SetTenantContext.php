@@ -14,6 +14,16 @@ class SetTenantContext
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        if ($user) {
+            Log::withContext([
+                'request_id' => $request->attributes->get('request_id'),
+                'tenant_id' => $user->tenant_id,
+                'user_id' => $user->getAuthIdentifier(),
+                'route' => $request->route()?->getName() ?? $request->path(),
+                'method' => $request->method(),
+            ]);
+        }
+
         abort_unless($user && $user->is_active && $user->role !== 'platform_admin' && $user->tenant_id, 403);
 
         $tenantId = (int) $user->tenant_id;

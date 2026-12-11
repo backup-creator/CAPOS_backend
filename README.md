@@ -1,13 +1,20 @@
 # CA-POS
 
-CA-POS is a Philippine MSME point-of-sale and subscription SaaS starter built with Laravel 12, Inertia, Vue 3, Tailwind, MySQL, and Sanctum. Tenant-owned records are scoped to a workspace; POS sync records use UUIDs for retry-safe offline uploads. Billing is simulated only: this project does not charge cards or connect to a payment gateway.
+CA-POS is a Philippine MSME point-of-sale and subscription SaaS application. It pairs a local-first Flutter POS client with a multi-tenant Laravel Cloud HQ built using Laravel 12, Inertia, Vue 3, Tailwind, MySQL/MariaDB, and Sanctum. Tenant-owned records are scoped to a workspace; POS sync records use UUIDs for retry-safe offline uploads. Billing is simulated only: this project does not charge cards or connect to a payment gateway.
+
+## Architecture
+
+- **Flutter POS:** local-first store operations designed to continue working offline and sync using stable UUIDs.
+- **Laravel Cloud HQ:** tenant onboarding, administration, reporting, billing simulation, platform operations, and portability APIs.
+- **Data boundaries:** tenant-scoped records, per-plan entitlements, append-only sales history, and sandbox-only billing.
+- **Runtime:** PHP 8.2+, Apache, MySQL/MariaDB or PostgreSQL, Vue/Inertia assets, and `ext-sodium` for Ed25519 public-key verification.
 
 ## Requirements
 
 - PHP 8.2+ and Composer
 - Node.js 22+ and npm
 - SQLite for a local install, or MySQL 8.0+ for a deployment
-- PHP extensions used by the app: `bcmath`, `gd`, `intl`, `pdo_sqlite` or `pdo_mysql`, and `zip`
+- PHP extensions used by the app: `bcmath`, `gd`, `intl`, `mbstring`, `pdo_sqlite` or `pdo_mysql` / `pdo_pgsql`, `sodium`, and `zip`
 
 The application timezone is `Asia/Manila`. Keep `APP_DEBUG=false` and use HTTPS in production.
 
@@ -31,25 +38,51 @@ Use the PHP development server at `http://127.0.0.1:8000`. For Vite hot reload, 
 
 ### Seed accounts
 
-Seeded workspaces and credentials are for local development and automated tests only:
+The default database seeder creates synthetic local/test fixtures. Their credentials and PINs are intentionally not documented here; create or reset local accounts through the application or test factories. Never reuse development fixtures in production.
 
-| Workspace                          | Role                   | Email                                  | Password       |
-| ---------------------------------- | ---------------------- | -------------------------------------- | -------------- |
-| Demo Neighborhood Store (Standard) | Owner                  | `standard.admin@posdemo.test`  | `DemoPass123!` |
-| Demo Neighborhood Store (Standard) | Cashier                | `standard.cashier@posdemo.test` | `DemoPass123!` |
-| Demo Kapehan (Premium)             | Owner                  | `premium.admin@posdemo.test`   | `DemoPass123!` |
-| Demo Tyangge (Free)                | Owner                  | `free.admin@posdemo.test`      | `DemoPass123!` |
-| Demo Tyangge (Free)                | Cashier                | `free.cashier@posdemo.test`    | `DemoPass123!` |
-| Platform                           | Platform administrator | `platform.admin@posdemo.test`  | `DemoPass123!` |
+The curated Stage 5B synthetic demo accounts are created by `Mcs534DemoSeeder` (see below). Set `DEMO_SEED_PASSWORD` locally before seeding, and do not reuse it for production accounts. The platform operations panel is served by Filament at `/admin`; only active `platform_admin` accounts can sign in. The public site and tenant workspace remain Inertia/Vue.
 
-Demo Manager PINs are `246824` for tenant owners. Demo POS PINs are `123456` for tenant owners, `111111` for cashiers, and `222222` for other staff. Never use these accounts, passwords, or PINs in a production environment.
+## Environment configuration
 
-The platform operations panel is served by Filament at `/admin`; only active `platform_admin` accounts can sign in. The public site and tenant workspace remain Inertia/Vue.
+Copy [.env.example](.env.example) to `.env` for local work. For a deployment, inject secrets from the platform's secret manager and use the complete variable reference in that file.
+
+| Variable | Purpose | Deployment guidance |
+| --- | --- | --- |
+| `APP_URL`, `APP_ENV`, `APP_DEBUG` | Public origin and runtime mode | Use the HTTPS origin, `production`, and `false`. |
+| `FORCE_HTTPS`, `TRUSTED_PROXIES`, `PORT` | TLS URL generation, reverse-proxy headers, and Apache bind port | Enable HTTPS behind a trusted ingress; set `PORT` from the PaaS. |
+| `DB_CONNECTION`, `DB_*` | Database driver and connection | Use a managed MySQL/MariaDB or PostgreSQL service and private credentials. |
+| `LOG_CHANNEL`, `LOG_LEVEL` | Structured application logging | Prefer `stderr_json` and an appropriate production level. |
+| `CAPOS_ENFORCE_SAAS_ENTITLEMENTS`, `CAPOS_LEGACY_POS_COMPATIBILITY` | SaaS policy and retired web POS compatibility | Keep entitlements enabled and legacy web POS compatibility disabled. |
+| `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | Simulated billing and webhook authenticity | Keep `sandbox_simulated`; replace the example secret through a secret manager. |
+| `AUTO_MIGRATE` | Container startup migrations and plan sync | Enable only when the deployment strategy explicitly allows startup migrations. |
+| `DEMO_SEED_PASSWORD` | Password for synthetic demo users | Local/demo use only; never use as a production credential. |
+
+## Docker and PaaS deployment
+
+Build the multi-stage image and run it behind a TLS-terminating reverse proxy:
+
+```sh
+docker build -t capos-backend .
+docker run --env-file .env.production -e PORT=8080 -p 8080:8080 capos-backend
+```
+
+The image builds Vue assets with Node 20 and runs Apache/PHP 8.2. The entrypoint binds Apache to `PORT` (default `8080`), prepares writable Laravel directories, and caches configuration, routes, and views. `AUTO_MIGRATE=true` runs migrations and `capos:sync-plans` before startup; it is `false` by default. Use a persistent database and shared/private media storage in production. The image exposes `/health` and `/api/health`; configure platform probes to use either endpoint over HTTPS.
+
+For the included local Docker Compose topology, set its required variables in an untracked `.env`, then run:
+
+```sh
+docker compose build
+docker compose up -d
+docker compose exec app php artisan migrate --force
+docker compose exec app php artisan capos:sync-plans
+```
+
+On Render, Railway, Koyeb, Cloudflare Tunnel, or another PaaS, configure the same environment variables in its secret manager, set `PORT` from the platform, trust only the ingress path that reaches the app, and route external HTTPS traffic to the container. Do not expose the database service publicly.
 
 ## Production setup
 
 1. Provision MySQL 8, a persistent private media volume (or compatible shared object storage), HTTPS termination, and a trusted proxy.
-2. Set `APP_KEY`, `APP_URL`, database credentials, and a unique `PLATFORM_ADMIN_EMAIL` / strong `PLATFORM_ADMIN_PASSWORD` in the deployment secret manager. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_TIMEZONE=Asia/Manila`, `APP_FORCE_HTTPS=true`, and `TRUSTED_PROXIES` to the actual proxy IPs or CIDRs (the compose file also trusts its loopback health-check request). Do not commit the deployment environment file.
+2. Set `APP_KEY`, `APP_URL`, database credentials, a unique `PLATFORM_ADMIN_EMAIL` / strong `PLATFORM_ADMIN_PASSWORD`, and `PAYMENT_WEBHOOK_SECRET` in the deployment secret manager. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_TIMEZONE=Asia/Manila`, `FORCE_HTTPS=true`, `LOG_CHANNEL=stderr_json`, and `TRUSTED_PROXIES` to the actual proxy IPs or CIDRs (the compose file also trusts its loopback health-check request). Do not commit the deployment environment file.
 3. Build and start the application:
 
     ```sh
@@ -83,7 +116,7 @@ The included compose file is a single-host starting point, not a highly availabl
 ## SaaS and privacy operations
 
 - Plans, subscription periods, API quotas, tenant limits, and invoice simulation are stored in the database. Billing actions are sandbox-only and do not trigger a real charge.
-- `php artisan saas:process-subscriptions` processes expired subscriptions; `php artisan saas:process-deletions` finalizes eligible account deletion requests. Both are scheduled in `routes/console.php`.
+- `php artisan capos:process-subscriptions` processes expired subscriptions; `php artisan saas:process-deletions` finalizes eligible account deletion requests. Both are scheduled in `routes/console.php`.
 - Tenant administrators can export workspace data and request deletion. Deletion is delayed to allow recovery; sales are retained for audit integrity.
 - Demo workspace seed data uses fictional identities. Production seeding intentionally does not seed demo stores or demo users.
 - `public/robots.txt`, the sitemap, privacy policy, terms, and cookie consent are included. Review and adapt the legal wording with counsel before public launch.
@@ -110,6 +143,16 @@ k6 run -e BASE_URL=https://staging.example.test \
 
 Do not run load tests against a production tenant without explicit capacity approval.
 
+## Synthetic demo seeder
+
+After migrations, run the curated demo data seeder with:
+
+```sh
+php artisan db:seed --class="Database\\Seeders\\Mcs534DemoSeeder"
+```
+
+It synchronizes plans and creates the Platform Admin plus the Starter Free, Cloud Standard, and Cloud Premium synthetic tenants. All demo emails use `@capos.example.test`; the Starter tenant has 14 active SKUs for the upgrade-limit demo. Set `DEMO_SEED_PASSWORD` in a local, untracked `.env` before seeding. Never run this seeder against a production tenant database.
+
 ## Backups
 
 `bash ops/backup.sh` writes a compressed, consistent MySQL dump under `./backups` by default. Set `BACKUP_DIR` to a protected mounted directory for durable backups. Protect and encrypt backup files; they contain personal and sales data.
@@ -121,6 +164,8 @@ CONFIRM_RESTORE=YES bash ops/restore.sh ./backups/capos-YYYYMMDDTHHMMSSZ.sql.gz
 ```
 
 Perform restores only during a maintenance window, verify the target database carefully, and validate data before reopening traffic. The scripts do not back up uploaded media; back up the media volume separately.
+
+See the detailed [backup and restore runbook](docs/deployment/BACKUP_AND_RESTORE.md) for MySQL/MariaDB and PostgreSQL commands, a fresh-database restore procedure, health checks, and rollback steps.
 
 ## Checks
 
@@ -136,3 +181,10 @@ composer audit
 ```
 
 GitHub Actions runs migrations, tests, Pint, the frontend build, and Composer security advisories on pushes and pull requests.
+
+## Team
+
+- Marvin A. Eslabon Jr.
+- Juvelyn Samillano
+- Mary Rose Vigo
+- Shalyn Bansuan

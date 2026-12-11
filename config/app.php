@@ -88,7 +88,8 @@ return [
 
     'platform_admin_password' => env('PLATFORM_ADMIN_PASSWORD'),
 
-    'force_https' => (bool) env('APP_FORCE_HTTPS', env('APP_ENV', 'production') === 'production'),
+    'force_https' => (bool) env('FORCE_HTTPS', env('APP_FORCE_HTTPS', false))
+        || env('APP_ENV', 'production') === 'production',
 
     /*
     |--------------------------------------------------------------------------

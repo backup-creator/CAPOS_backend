@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -10,36 +12,60 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: pos_system_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
+
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
-          extensions: bcmath, gd, intl, pdo_sqlite
+          php-version: '8.2'
+          extensions: bcmath, gd, intl, mbstring, pdo_mysql, sodium, zip
           coverage: none
+
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
           cache: npm
+
       - run: composer install --no-interaction --prefer-dist
       - run: npm ci
+      - run: npm run build
       - run: cp .env.example .env
       - run: php artisan key:generate
-      - run: mkdir -p database && touch database/database.sqlite
-      - name: Migrate and seed
+
+      - name: Prepare MariaDB database
         run: php artisan migrate:fresh --seed --force
         env:
-          DB_CONNECTION: sqlite
-          DB_DATABASE: database/database.sqlite
           APP_ENV: testing
-      - name: Test
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: pos_system_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+
+      - name: Run tests
         run: php artisan test
         env:
-          DB_CONNECTION: sqlite
-          DB_DATABASE: database/database.sqlite
           APP_ENV: testing
-      - run: php artisan filament:cache-components
-      - run: php artisan icons:cache
-      - run: vendor/bin/pint --test app/Http/Controllers/Api/ShiftSummaryController.php app/Http/Controllers/PlatformAdminController.php database/seeders/DatabaseSeeder.php tests/Feature/PosApiTest.php
-      - run: npm run build
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: pos_system_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+
+      - run: ./vendor/bin/pint --test
       - run: composer audit --no-interaction

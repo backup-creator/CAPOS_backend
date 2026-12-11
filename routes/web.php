@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CloudHqWebController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\HealthController;
 use App\Http\Controllers\LegacyPosDecommissionController;
 use App\Http\Controllers\LicensePortalController;
 use App\Http\Controllers\LoyaltySettingsController;
@@ -14,10 +15,22 @@ use App\Http\Controllers\MobileAdminBridgeController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PosAdminController;
 use App\Http\Controllers\PosTerminalController;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Services\EntitlementService;
 use App\Services\LoyaltyService;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
+Route::get('/health', HealthController::class)
+    ->withoutMiddleware([
+        HandleInertiaRequests::class,
+        VerifyCsrfToken::class,
+        StartSession::class,
+        ShareErrorsFromSession::class,
+    ])
+    ->name('health');
 Route::get('/', [MarketingController::class, 'home'])->name('home');
 Route::get('/terms', [MarketingController::class, 'terms'])->name('terms');
 Route::get('/privacy', [MarketingController::class, 'privacy'])->name('privacy');

@@ -1,11 +1,11 @@
 <?php
 
+use App\Http\Middleware\AttachRequestContext;
 use App\Http\Middleware\EnforcePlanEntitlement;
 use App\Http\Middleware\EnforceTenantEntitlements;
 use App\Http\Middleware\EnsureTenantNotSuspended;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
-use App\Http\Middleware\RequestCorrelation;
 use App\Http\Middleware\RequirePlatformAdmin;
 use App\Http\Middleware\RequireTenantAdmin;
 use App\Http\Middleware\SecurityHeaders;
@@ -19,6 +19,7 @@ use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -33,7 +34,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $trustedProxies = env('TRUSTED_PROXIES');
         $middleware->trustProxies(
-            at: $trustedProxies ? array_map('trim', explode(',', $trustedProxies)) : null,
+            at: $trustedProxies === null
+                ? '*'
+                : ($trustedProxies === '*' ? '*' : array_filter(array_map('trim', explode(',', $trustedProxies)))),
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_HOST
                 | Request::HEADER_X_FORWARDED_PORT
@@ -49,13 +52,22 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.suspended.guard' => EnsureTenantNotSuspended::class,
             'plan.entitlement' => EnforcePlanEntitlement::class,
         ]);
-        $middleware->append([RequestCorrelation::class, SecurityHeaders::class, ForceHttps::class]);
+        $middleware->append([AttachRequestContext::class, SecurityHeaders::class, ForceHttps::class]);
         $middleware->web(append: [
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->respond(function (Response $response): Response {
+            $requestId = request()->attributes->get('request_id');
+            if (is_string($requestId)) {
+                $response->headers->set('X-Request-Id', $requestId);
+            }
+
+            return $response;
+        });
+
         $exceptions->render(function (Throwable $exception, Request $request) {
             if ($request->expectsJson()) {
                 return null;

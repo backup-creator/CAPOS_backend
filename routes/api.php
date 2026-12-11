@@ -19,14 +19,16 @@ use App\Http\Controllers\Api\SaasTenantController;
 use App\Http\Controllers\Api\ShiftSummaryController;
 use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\Api\TenantPortabilityController;
+use App\Http\Controllers\HealthController;
 use App\Http\Controllers\LegacyPosDecommissionController;
 use App\Http\Controllers\LoyaltySettingsController;
 use App\Http\Controllers\MobileAdminBridgeController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
-Route::get('/v1/plans', [SaasTenantController::class, 'plans']);
-Route::post('/v1/auth/register-tenant', [SaasTenantController::class, 'register'])->middleware('throttle:10,1');
+Route::get('/health', HealthController::class)->name('api.health');
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth');
+Route::get('/v1/plans', [SaasTenantController::class, 'plans'])->middleware('throttle:public-api');
+Route::post('/v1/auth/register-tenant', [SaasTenantController::class, 'register'])->middleware('throttle:auth');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -48,7 +50,7 @@ Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])-
 Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])
     ->post('/sync/push', [LegacyPosDecommissionController::class, 'legacySyncPush']);
 
-Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])->group(function () {
+Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context', 'throttle:tenant-api'])->group(function () {
     Route::get('/v1/tenant/usage', [SaasTenantController::class, 'usage']);
     Route::get('/v1/tenant/export-data', [TenantPortabilityController::class, 'export']);
     Route::delete('/v1/tenant/account', [TenantPortabilityController::class, 'delete']);
@@ -56,17 +58,18 @@ Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context'])-
 
 Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context', 'tenant.admin'])
     ->post('/v1/tenant/stores', [SaasTenantController::class, 'createStore'])
-    ->middleware('plan.entitlement:max_stores');
+    ->middleware(['plan.entitlement:max_stores', 'throttle:tenant-api']);
 
-Route::middleware(['auth:sanctum', 'tenant.admin'])->group(function () {
+Route::middleware(['auth:sanctum', 'tenant.admin', 'throttle:tenant-api'])->group(function () {
     Route::post('/v1/billing/checkout', [SaasBillingController::class, 'checkout']);
     Route::post('/v1/billing/checkout/simulate', [SaasBillingController::class, 'simulateCheckout']);
     Route::post('/v1/billing/downgrade', [SaasBillingController::class, 'downgrade']);
     Route::post('/v1/billing/cancel', [SaasBillingController::class, 'cancel']);
 });
-Route::middleware('auth:sanctum')->get('/v1/billing/invoices', [SaasBillingController::class, 'invoices']);
+Route::middleware(['auth:sanctum', 'throttle:tenant-api'])->get('/v1/billing/invoices', [SaasBillingController::class, 'invoices']);
 
-Route::post('/v1/billing/webhooks/simulated', [SaasBillingController::class, 'webhook']);
+Route::post('/v1/billing/webhooks/simulated', [SaasBillingController::class, 'webhook'])
+    ->middleware('throttle:public-api');
 
 Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('v1/platform')->group(function () {
     Route::get('/tenants', [PlatformSaasController::class, 'tenants']);
@@ -78,6 +81,7 @@ Route::middleware([
     'auth:sanctum',
     'tenant.suspended.guard',
     'tenant.context',
+    'throttle:tenant-api',
     'api.usage',
 ])->group(function () {
     Route::get('/reports/cloud-hq', [CloudHqReportingController::class, 'summary'])
