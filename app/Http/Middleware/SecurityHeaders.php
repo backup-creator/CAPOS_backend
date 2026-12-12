@@ -18,7 +18,12 @@ class SecurityHeaders
         }
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
         if (app()->environment('production')) {
-            $response->headers->set('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'");
+            $scriptSources = "'self' 'unsafe-inline'";
+            if ($request->routeIs('filament.admin.*')) {
+                $scriptSources .= " 'unsafe-eval'";
+            }
+
+            $response->headers->set('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src {$scriptSources}; font-src 'self' data:; connect-src 'self'");
         }
 
         if ($request->isSecure()) {
