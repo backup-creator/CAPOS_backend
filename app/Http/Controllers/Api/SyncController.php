@@ -61,11 +61,7 @@ class SyncController extends Controller
                 $query->where('updated_at', '>=', $since);
             }
         })->get();
-        $categories = Category::withTrashed()->where(function (Builder $query) use ($since): void {
-            if ($since) {
-                $query->where('updated_at', '>=', $since);
-            }
-        })->get();
+        $categories = Category::withTrashed()->get();
 
         $storeSettings = $settings->first();
         if ($storeSettings) {

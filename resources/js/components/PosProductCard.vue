@@ -74,7 +74,6 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
             >
             <div v-else class="flex h-full flex-col items-center justify-center gap-1 text-[var(--pos-primary)]">
                 <span class="text-4xl font-bold" aria-hidden="true">{{ product.name.charAt(0).toUpperCase() }}</span>
-                <span v-if="categoryName" class="max-w-[90%] truncate text-xs font-medium opacity-70">{{ categoryName }}</span>
             </div>
             <span v-if="strictOutOfStock" class="pos-stock-badge pos-stock-badge--danger absolute left-2 top-2">Sold out</span>
             <span v-else-if="oversellAvailable" class="pos-stock-badge pos-stock-badge--warning absolute left-2 top-2">{{ availableStock < 0 ? `${availableStock} in stock` : '0 in stock' }} — Oversell</span>
@@ -86,9 +85,17 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
         </div>
 
         <div class="flex flex-1 flex-col" :class="compact ? 'gap-1.5 p-2' : 'gap-2 p-3'">
-            <div class="min-w-0">
+            <div class="grid min-w-0 gap-1">
                 <h2 class="line-clamp-2 min-h-10 text-sm font-semibold leading-5 text-[var(--pos-text)]" :class="compact ? '' : 'sm:text-base'">{{ product.name }}</h2>
-                <p v-if="product.sku || product.barcode" class="mt-1 truncate text-xs text-[var(--pos-muted)]">{{ product.sku || product.barcode }}</p>
+                <span
+                    v-if="categoryName"
+                    class="inline-flex max-w-full items-center gap-1.5 justify-self-start rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-4 text-[var(--pos-text)]"
+                    :style="{ borderColor: categoryColor || 'var(--pos-category-fallback)' }"
+                >
+                    <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: categoryColor || 'var(--pos-category-fallback)' }" aria-hidden="true"></span>
+                    <span class="truncate">{{ categoryName }}</span>
+                </span>
+                <p v-if="product.sku || product.barcode" class="truncate text-xs text-[var(--pos-muted)]">{{ product.sku || product.barcode }}</p>
             </div>
 
             <div class="flex min-h-6 flex-wrap items-center gap-1.5">
@@ -121,6 +128,6 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
                 </button>
             </div>
         </div>
-        <div class="pos-product-card__category-accent" :style="{ backgroundColor: categoryColor || 'var(--pos-category-fallback)' }" aria-hidden="true"></div>
+        <div class="pos-product-card__category-accent" :class="{ 'pos-product-card__category-accent--compact': compact }" :style="{ backgroundColor: categoryColor || 'var(--pos-category-fallback)' }" aria-hidden="true"></div>
     </article>
 </template>

@@ -435,6 +435,21 @@ const configuredPayments = computed(() => {
     });
     return enabled.length ? enabled : [];
 });
+const categoryColorFallback = '#64748b';
+function categoryTextColor(color?: string | null): string {
+    if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return 'var(--pos-text)';
+    const channel = (offset: number) => {
+        const value = Number.parseInt(color.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+    return luminance > 0.179 ? '#0f172a' : '#ffffff';
+}
+function categoryFilterStyle(category: { id: number | null; color?: string | null }) {
+    if (category.id === null) return undefined;
+    const color = category.color || categoryColorFallback;
+    return { backgroundColor: color, borderColor: color, color: categoryTextColor(color) };
+}
 const categoriesForFilter = computed(() => [{ id: null, name: 'All items' }, ...state.value.categories.map((category) => ({
     id: category.id, name: category.name, color: category.color,
 }))]);
@@ -2719,8 +2734,10 @@ onBeforeUnmount(() => {
                     </div>
 
                     <nav v-if="!isScanFirst" :class="focusView ? 'sticky top-[4.25rem] z-10 -mx-3 flex gap-2 overflow-x-auto bg-[var(--pos-bg)] px-3 pb-2 md:static md:mx-0 md:shrink-0 md:bg-transparent md:px-0' : 'flex gap-2 overflow-x-auto pb-1'" aria-label="Product categories">
-                        <button v-for="category in categoriesForFilter" :key="category.id ?? 'all'" type="button" class="min-h-12 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" :class="selectedCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white shadow-sm' : 'bg-[var(--pos-surface)] text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]'" :style="category.id === null ? undefined : { borderColor: category.color || 'var(--pos-category-fallback)' }" :aria-pressed="selectedCategory === category.id" @click="selectedCategory = category.id">
-                            <span v-if="category.id !== null" class="mr-2 inline-block size-2.5 rounded-full border border-[var(--pos-border)] align-middle" :style="{ backgroundColor: category.color || 'var(--pos-category-fallback)' }" aria-hidden="true"></span>{{ category.name }}
+                        <button v-for="category in categoriesForFilter" :key="category.id ?? 'all'" type="button" class="min-h-12 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" :class="category.id === null
+                            ? selectedCategory === null ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white shadow-sm' : 'bg-[var(--pos-surface)] text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]'
+                            : selectedCategory === category.id ? 'shadow-sm ring-2 ring-inset ring-[var(--pos-primary)]' : 'hover:brightness-95'" :style="categoryFilterStyle(category)" :aria-pressed="selectedCategory === category.id" @click="selectedCategory = category.id">
+                            {{ category.name }}
                         </button>
                     </nav>
 
@@ -3117,7 +3134,11 @@ onBeforeUnmount(() => {
                         <input ref="lookupSearchInput" v-model="lookupSearch" type="search" autocomplete="off" class="min-h-12 w-full rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-4 text-base outline-none focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" placeholder="Product name, SKU, or barcode…" @keydown.enter.prevent="handleLookupEnter">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <nav class="flex min-w-0 flex-1 gap-2 overflow-x-auto" aria-label="Lookup categories">
-                                <button v-for="category in categoriesForFilter" :key="category.id ?? 'lookup-all'" type="button" class="min-h-11 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold" :class="lookupCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white' : 'hover:bg-[var(--pos-secondary)]'" :style="category.id === null ? undefined : { borderColor: category.color || 'var(--pos-category-fallback)' }" @click="lookupCategory = category.id"><span v-if="category.id !== null" class="mr-2 inline-block size-2.5 rounded-full border border-[var(--pos-border)] align-middle" :style="{ backgroundColor: category.color || 'var(--pos-category-fallback)' }" aria-hidden="true"></span>{{ category.name }}</button>
+                                <button v-for="category in categoriesForFilter" :key="category.id ?? 'lookup-all'" type="button" class="min-h-11 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" :class="category.id === null
+                                    ? lookupCategory === null ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white shadow-sm' : 'text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]'
+                                    : lookupCategory === category.id ? 'shadow-sm ring-1 ring-inset ring-[var(--pos-primary)]' : 'hover:brightness-95'" :style="categoryFilterStyle(category)" @click="lookupCategory = category.id">
+                                    {{ category.name }}
+                                </button>
                             </nav>
                             <label class="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-[var(--pos-border)] px-3 text-sm font-semibold">
                                 <input type="checkbox" class="size-5 rounded border-[var(--pos-border)]" :checked="showPhotos" aria-label="Show product photos" @change="setShowPhotos(($event.target as HTMLInputElement).checked)">
@@ -3126,7 +3147,7 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                     <div class="min-h-0 flex-1 overflow-y-auto p-4">
-                        <div v-if="lookupFilteredProducts.length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <div v-if="lookupFilteredProducts.length" class="pos-item-lookup-grid">
                             <PosProductCard
                                 v-for="product in lookupFilteredProducts"
                                 :key="product.id"

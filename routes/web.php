@@ -108,6 +108,11 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
         Route::put('products/{product}', [PosAdminController::class, 'saveProduct'])->name('pos.products.update');
         Route::delete('products/{product}', [PosAdminController::class, 'deleteProduct'])->name('pos.products.delete');
         Route::get('categories', fn () => redirect()->route('pos.products'))->name('pos.categories.index');
+        Route::get('categories/{category}', fn (string $category) => redirect()
+            ->route('pos.products')
+            ->with('category_notice', 'Category details are managed from Products. Use the Edit action to make changes.'))
+            ->whereNumber('category')
+            ->name('pos.categories.show.redirect');
         Route::post('categories', [PosAdminController::class, 'saveCategory'])->name('pos.categories.store');
         Route::put('categories/{category}', [PosAdminController::class, 'saveCategory'])->name('pos.categories.update');
         Route::delete('categories/{category}', [PosAdminController::class, 'deleteCategory'])->name('pos.categories.delete');

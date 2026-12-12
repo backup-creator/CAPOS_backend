@@ -12,6 +12,23 @@ test('visiting the categories path redirects to the products catalog', function 
     $this->actingAs($admin)->get('/categories')->assertRedirect('/products');
 });
 
+test('visiting a category detail path redirects to products with a notice', function () {
+    $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+    app(TenantContext::class)->set((int) $admin->tenant_id);
+
+    $this->actingAs($admin)->get('/categories/68')
+        ->assertRedirect('/products')
+        ->assertSessionHas(
+            'category_notice',
+            'Category details are managed from Products. Use the Edit action to make changes.',
+        );
+
+    $this->actingAs($admin)->get('/products')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('flash.categoryNotice', 'Category details are managed from Products. Use the Edit action to make changes.'));
+});
+
 test('admins can create and edit category colors', function () {
     $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
     app(TenantContext::class)->set((int) $admin->tenant_id);
@@ -70,6 +87,21 @@ test('the web POS receives saved category colors', function () {
             ->where('categories', fn ($categories) => $categories->contains(
                 fn (array $item): bool => $item['id'] === $category->id && $item['color'] === '#16a34a',
             )));
+});
+
+test('sync pull restores categories missing from a cached terminal snapshot', function () {
+    $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+    app(TenantContext::class)->set((int) $admin->tenant_id);
+    $category = Category::create([
+        'name' => 'Recovered Terminal Category',
+        'slug' => 'recovered-terminal-category',
+        'color' => '#dc2626',
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)->getJson('/pos/terminal/sync/pull?last_synced_at=2099-01-01T00:00:00Z')
+        ->assertOk()
+        ->assertJsonFragment(['id' => $category->id, 'color' => '#dc2626']);
 });
 
 test('category colors must be six-digit hexadecimal values', function () {

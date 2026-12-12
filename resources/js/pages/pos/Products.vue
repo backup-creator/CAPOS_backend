@@ -29,8 +29,9 @@ const defaultCategoryColor = '#64748b';
 function createCategoryFormDefaults(): CategoryForm {
     return { name: '', slug: '', sort_order: 0, is_active: true, color: defaultCategoryColor };
 }
-const page = usePage<{ flash?: { upgradePrompt?: UpgradeViolation | null } }>();
+const page = usePage<{ flash?: { upgradePrompt?: UpgradeViolation | null; categoryNotice?: string | null } }>();
 const upgradeViolation = computed(() => page.props.flash?.upgradePrompt ?? null);
+const categoryRouteNotice = computed(() => page.props.flash?.categoryNotice ?? '');
 const hasExpiry = computed(() => props.enabledModules.includes('specialty_expiry'));
 const hasCafe = computed(() => props.enabledModules.includes('cafe'));
 const unitHint = computed(() => props.enabledModules.includes('weight_bulk')
@@ -109,9 +110,10 @@ function submitProduct() {
         },
     };
     if (editingProduct.value) {
-        productForm.put(`/products/${editingProduct.value}`, options);
+        const productId = editingProduct.value;
+        productForm.transform((data) => ({ ...data, _method: 'put' })).post(`/products/${productId}`, options);
     } else {
-        productForm.post('/products', options);
+        productForm.transform((data) => data).post('/products', options);
     }
 }
 function editProduct(product: Product) {
@@ -297,6 +299,7 @@ function focusProductForm() {
 
                 <form class="space-y-3 rounded-xl border bg-card p-5" @submit.prevent="submitCategory">
                     <h2 class="font-semibold">{{ editingCategory ? 'Edit category' : 'Add category' }}</h2>
+                    <p v-if="categoryRouteNotice" role="alert" aria-live="assertive" class="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{{ categoryRouteNotice }}</p>
                     <p v-if="categorySaveNotice" role="status" aria-live="polite" class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{{ categorySaveNotice }}</p>
                     <div v-if="Object.keys(categoryForm.errors).length" role="alert" class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                         <p class="font-medium">Category could not be saved:</p>

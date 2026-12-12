@@ -251,6 +251,16 @@ html {
     flex-shrink: 0;
 }
 
+.pos-product-card__category-accent--compact {
+    height: 0.125rem;
+}
+
+.pos-item-lookup-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+    gap: 0.75rem;
+}
+
 .pos-theme details[open] > summary svg {
     transform: rotate(180deg);
 }

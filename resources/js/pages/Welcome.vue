@@ -39,13 +39,32 @@ const benefits: Record<string, string> = {
     service: 'Assign work to staff and follow service jobs, claims, and commissions.',
     weight_bulk: 'Sell by decimal quantities with quick fractions for kilos and liters.',
 };
-const archetypeCards = Object.entries(props.presets).map(([key, preset]) => {
+const businessAccents: Record<string, string> = {
+    retail: '#d38b18',
+    cafe: '#8b5a3c',
+    restaurant: '#d95f45',
+    specialty_expiry: '#4d7450',
+    service: '#80608d',
+    weight_bulk: '#4f827d',
+};
+const businessSurfaces: Record<string, string> = {
+    retail: '#fff5dc',
+    cafe: '#f5eadf',
+    restaurant: '#fff0e8',
+    specialty_expiry: '#edf3e8',
+    service: '#f2ecf4',
+    weight_bulk: '#eaf3f0',
+};
+const archetypeCards = Object.entries(props.presets).map(([key, preset], index) => {
     const plan = props.plans.find((candidate) => candidate.available_modules.includes(key));
 
     return {
         key,
+        number: String(index + 1).padStart(2, '0'),
         ...preset,
         benefit: benefits[key],
+        accent: businessAccents[key] ?? '#4d7450',
+        surface: businessSurfaces[key] ?? '#fffdf7',
         iconComponent: icons[preset.icon],
         planName: plan?.name,
         href: plan ? `/register?plan=${encodeURIComponent(plan.slug)}&business_type=${encodeURIComponent(key)}` : null,
@@ -70,118 +89,219 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
 </script>
 
 <template>
-    <Head title="CA-POS | Offline-first POS for Philippine MSMEs">
-        <meta name="description" content="Offline-ready point-of-sale and inventory for Philippine MSMEs, from sari-sari stores and cafes to eateries, pharmacies, salons, and bulk goods shops." />
-        <meta property="og:title" content="CA-POS — POS for Philippine MSMEs" />
-        <meta property="og:description" content="Manage sales, inventory, shifts, and payments across six Philippine business types, even when the internet is unreliable." />
+    <Head title="CA-POS | Tindahan operations, ready offline">
+        <meta name="description" content="A dependable, offline-ready POS for Philippine tindahan, cafes, eateries, pharmacies, salons, and bulk goods shops." />
+        <meta property="og:title" content="CA-POS — Tindahan operations, ready offline" />
+        <meta property="og:description" content="Keep sales, inventory, and shifts moving across six Philippine business types, even when the connection drops." />
         <meta property="og:image" content="/images/social-preview.svg" />
         <meta property="og:type" content="website" />
     </Head>
     <MarketingLayout>
-        <main>
-            <section class="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 lg:grid-cols-[1.1fr_0.9fr] lg:py-28">
-                <div>
-                    <p class="inline-flex rounded-full border bg-card px-3 py-1 text-sm font-medium">Made for Philippine MSMEs</p>
-                    <h1 class="mt-6 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">One dependable POS for every Filipino store.</h1>
-                    <p class="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
-                        From sari-sari stores and cafes to eateries, pharmacies, salons, and bulk goods shops—manage sales, inventory, shifts, and payments in one offline-ready workspace.
-                    </p>
-                    <div class="mt-8 flex flex-wrap gap-3">
-                        <Link href="/register?plan_code=cloud_standard" class="rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground">
-                            {{ standardTrialDays ? `Start ${standardTrialDays}-day trial` : 'Start a workspace' }}
-                        </Link>
-                        <a href="#plans" class="rounded-md border px-5 py-3 font-semibold">Compare plans</a>
+        <main class="overflow-hidden bg-[#f7f2e8] text-[#1c3025]">
+            <section class="relative isolate overflow-hidden bg-[#153c2c] text-[#fffdf6]">
+                <div class="pointer-events-none absolute -right-32 -top-40 size-[30rem] rounded-full border border-white/10"></div>
+                <div class="pointer-events-none absolute -right-12 -top-20 size-[22rem] rounded-full border border-white/10"></div>
+                <div class="relative mx-auto grid max-w-7xl items-center gap-12 px-5 py-14 sm:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:py-24">
+                    <div class="max-w-xl">
+                        <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#f9c869]">
+                            <span class="size-2 rounded-full bg-[#f9c869]"></span>
+                            Made for the everyday tindahan
+                        </p>
+                        <h1 class="mt-6 text-5xl font-black leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl">
+                            Your store keeps moving.
+                            <span class="mt-2 block text-[#f9c869]">Even when the signal doesn’t.</span>
+                        </h1>
+                        <p class="mt-6 max-w-lg text-base leading-7 text-white/75 sm:text-lg">
+                            Sales, stock, and shifts in one dependable POS—built for sari-sari stores, cafes, eateries, botikas, salons, and bulk shops.
+                        </p>
+                        <div class="mt-8 flex flex-wrap gap-3">
+                            <Link href="/register?plan_code=cloud_standard" class="inline-flex min-h-12 items-center rounded-xl bg-[#f9c869] px-5 font-bold text-[#183324] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#ffd98c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                                {{ standardTrialDays ? `Start ${standardTrialDays}-day trial` : 'Start a workspace' }}
+                            </Link>
+                            <a href="#business-types" class="inline-flex min-h-12 items-center rounded-xl border border-white/25 px-5 font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                                Find your store type
+                            </a>
+                        </div>
+                        <div class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-white/65">
+                            <span>Offline-first selling</span>
+                            <span>Philippine peso pricing</span>
+                            <span>{{ standardTrialDays ? `${standardTrialDays}-day trial · no card required` : 'Plans for every store' }}</span>
+                        </div>
                     </div>
-                    <p class="mt-3 text-sm text-muted-foreground">No card required. Sandbox billing only; no real payment processing.</p>
-                </div>
-                <div class="rounded-2xl border bg-card p-6 shadow-sm" aria-label="Example store dashboard">
-                    <div class="flex items-start justify-between border-b pb-5">
-                        <div><p class="text-sm text-muted-foreground">Today · Demo Store</p><h2 class="mt-1 text-xl font-semibold">Store overview</h2></div>
-                        <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">Shift open</span>
-                    </div>
-                    <div class="flex flex-wrap gap-2 py-4" aria-label="Preview store type">
-                        <button
-                            v-for="preview in previews"
-                            :key="preview.key"
-                            type="button"
-                            class="min-h-10 rounded-full border px-3 text-sm font-medium transition-colors"
-                            :class="selectedPreviewKey === preview.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'"
-                            :aria-pressed="selectedPreviewKey === preview.key"
-                            @click="selectedPreviewKey = preview.key"
-                        >
-                            {{ preview.label }}
-                        </button>
-                    </div>
-                    <div class="grid grid-cols-2 gap-3 py-5">
-                        <article class="rounded-lg bg-muted/60 p-4"><p class="text-sm text-muted-foreground">Sales today</p><p class="mt-2 text-2xl font-bold">{{ selectedPreview.sales }}</p></article>
-                        <article class="rounded-lg bg-muted/60 p-4"><p class="text-sm text-muted-foreground">{{ selectedPreview.label }} snapshot</p><p class="mt-2 text-lg font-semibold">{{ selectedPreview.metric }}</p></article>
-                    </div>
-                    <div class="rounded-lg border p-4">
-                        <div class="flex items-center justify-between gap-3 text-sm"><span class="font-semibold">{{ selectedPreview.alertTitle }}</span><span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900">Action needed</span></div>
-                        <p class="mt-2 text-sm text-muted-foreground">{{ selectedPreview.alert }}</p>
+
+                    <div class="relative mx-auto w-full max-w-2xl">
+                        <div class="absolute -right-2 -top-3 z-10 hidden rotate-3 rounded-lg bg-[#e46b4f] px-3 py-2 text-xs font-black uppercase tracking-wider text-white shadow-lg sm:block">Ready for the counter</div>
+                        <div class="rounded-[1.75rem] border border-white/15 bg-[#fffdf7] p-3 text-[#193126] shadow-[0_24px_70px_rgba(0,0,0,0.28)] sm:p-5">
+                            <div class="flex items-center justify-between gap-4 border-b border-[#e7e0d2] px-2 pb-4">
+                                <div>
+                                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-[#718074]">Today · Demo Store</p>
+                                    <h2 class="mt-1 text-xl font-extrabold tracking-tight">Counter snapshot</h2>
+                                </div>
+                                <span class="inline-flex items-center gap-2 rounded-full bg-[#e5f1e5] px-3 py-1.5 text-xs font-bold text-[#22623e]">
+                                    <span class="size-2 rounded-full bg-[#2f9256]"></span>
+                                    Shift open
+                                </span>
+                            </div>
+                            <div class="flex gap-2 overflow-x-auto py-4" aria-label="Preview store type">
+                                <button
+                                    v-for="preview in previews"
+                                    :key="preview.key"
+                                    type="button"
+                                    class="min-h-10 shrink-0 rounded-full border px-3 text-sm font-bold transition"
+                                    :class="selectedPreviewKey === preview.key ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-sm' : 'border-[#ddd5c7] bg-white text-[#465548] hover:border-[#153c2c]'"
+                                    :aria-pressed="selectedPreviewKey === preview.key"
+                                    @click="selectedPreviewKey = preview.key"
+                                >
+                                    {{ preview.label }}
+                                </button>
+                            </div>
+                            <div class="grid gap-3 sm:grid-cols-[1.1fr_0.9fr]">
+                                <article class="rounded-2xl bg-[#f5efe3] p-4 sm:p-5">
+                                    <p class="text-xs font-bold uppercase tracking-[0.12em] text-[#728074]">Sales today</p>
+                                    <p class="mt-2 text-3xl font-black tracking-tight text-[#153c2c] sm:text-4xl">{{ selectedPreview.sales }}</p>
+                                    <p class="mt-2 text-sm font-semibold text-[#566557]">{{ selectedPreview.metric }}</p>
+                                </article>
+                                <article class="rounded-2xl border border-[#e7e0d2] p-4 sm:p-5">
+                                    <p class="text-xs font-bold uppercase tracking-[0.12em] text-[#728074]">{{ selectedPreview.label }} workflow</p>
+                                    <p class="mt-2 text-sm font-semibold leading-6">{{ selectedPreview.alert }}</p>
+                                </article>
+                            </div>
+                            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead8aa] bg-[#fff8e7] px-4 py-3">
+                                <div class="flex items-center gap-3">
+                                    <span class="grid size-9 place-items-center rounded-lg bg-[#f9c869] text-sm font-black text-[#183324]">!</span>
+                                    <div>
+                                        <p class="text-sm font-bold">{{ selectedPreview.alertTitle }}</p>
+                                        <p class="text-xs text-[#667366]">A clear next step for your team</p>
+                                    </div>
+                                </div>
+                                <span class="rounded-full bg-[#f5e4bd] px-3 py-1 text-xs font-bold text-[#75551c]">Action needed</span>
+                            </div>
+                            <div class="mt-4 flex items-center justify-between border-t border-dashed border-[#ddd5c7] px-2 pt-3 text-xs font-semibold text-[#718074]">
+                                <span>CA-POS · Built for local stores</span>
+                                <span>Offline-ready</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            <section id="business-types" class="border-y bg-muted/30">
-                <div class="mx-auto max-w-7xl px-5 py-16">
-                    <div class="mx-auto max-w-2xl text-center">
-                        <h2 class="text-3xl font-bold tracking-tight">Built for 6 Philippine Business Types</h2>
-                        <p class="mt-3 text-muted-foreground">Choose the workflow that fits your business. Plan availability is shown before you sign up.</p>
+            <section class="border-b border-[#e4dac6] bg-[#fffdf7]">
+                <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-10 gap-y-3 px-5 py-5 text-center text-xs font-bold uppercase tracking-[0.14em] text-[#526354] sm:justify-between">
+                    <span>One counter</span>
+                    <span>Six store workflows</span>
+                    <span>Offline-first</span>
+                    <span>Plans in PHP</span>
+                </div>
+            </section>
+
+            <section id="business-types" class="scroll-mt-8 bg-[#f7f2e8]">
+                <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
+                    <div class="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+                        <div class="max-w-2xl">
+                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Not one-size-fits-all</p>
+                            <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Different counters. One calmer way to run them.</h2>
+                        </div>
+                        <p class="max-w-md text-sm leading-6 text-[#657365]">Choose the workflow that fits your business. Plan availability is clear before you sign up.</p>
                     </div>
                     <div class="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        <article v-for="preset in archetypeCards" :key="preset.key" class="flex flex-col rounded-xl border bg-card p-5 shadow-sm">
-                            <component :is="preset.iconComponent" class="size-6 text-primary" aria-hidden="true" />
-                            <h3 class="mt-3 text-lg font-semibold">{{ preset.label }}</h3>
-                            <p class="mt-1 text-sm text-muted-foreground">{{ preset.description }}</p>
-                            <p class="mt-3 flex-1 text-sm leading-6">{{ preset.benefit }}</p>
+                        <article
+                            v-for="preset in archetypeCards"
+                            :key="preset.key"
+                            class="group flex min-h-64 flex-col rounded-3xl border border-[#ded6c6] border-t-4 p-5 shadow-[0_8px_24px_rgba(42,53,38,0.05)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(42,53,38,0.1)]"
+                            :style="{ borderTopColor: preset.accent, backgroundColor: preset.surface }"
+                        >
+                            <div class="flex items-start justify-between gap-3">
+                                <span class="grid size-12 place-items-center rounded-2xl bg-white/80 shadow-sm" :style="{ color: preset.accent }">
+                                    <component :is="preset.iconComponent" class="size-6" aria-hidden="true" />
+                                </span>
+                                <span class="font-mono text-xs font-bold tracking-widest text-[#7b8578]">{{ preset.number }}</span>
+                            </div>
+                            <h3 class="mt-5 text-xl font-extrabold tracking-tight">{{ preset.label }}</h3>
+                            <p class="mt-1 text-sm font-medium text-[#687568]">{{ preset.description }}</p>
+                            <p class="mt-3 flex-1 text-sm leading-6 text-[#3d4c40]">{{ preset.benefit }}</p>
                             <Link
                                 v-if="preset.href"
                                 :href="preset.href"
-                                class="mt-5 inline-flex min-h-11 items-center justify-center rounded-md border px-4 py-2 text-sm font-semibold hover:border-primary hover:text-primary"
+                                class="mt-5 inline-flex min-h-11 items-center justify-between gap-2 rounded-xl border border-[#cfc7b8] bg-white/70 px-4 text-sm font-bold transition hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#153c2c]"
                             >
-                                Choose {{ preset.label }}<span class="sr-only"> business type on {{ preset.planName }}</span>
+                                Choose {{ preset.label }} <span aria-hidden="true">→</span><span class="sr-only"> business type on {{ preset.planName }}</span>
                             </Link>
-                            <span v-else class="mt-5 inline-flex min-h-11 items-center justify-center rounded-md border px-4 py-2 text-sm text-muted-foreground">Currently unavailable</span>
+                            <span v-else class="mt-5 inline-flex min-h-11 items-center rounded-xl border border-[#cfc7b8] px-4 text-sm text-[#687568]">Currently unavailable</span>
                         </article>
                     </div>
                 </div>
             </section>
 
-            <section class="border-b">
-                <div class="mx-auto grid max-w-7xl gap-8 px-5 py-14 md:grid-cols-3">
-                    <article><h2 class="font-semibold">Keep selling offline</h2><p class="mt-2 text-sm leading-6 text-muted-foreground">Queue POS activity on devices and sync it safely with UUID-based retry protection.</p></article>
-                    <article><h2 class="font-semibold">Manage inventory your way</h2><p class="mt-2 text-sm leading-6 text-muted-foreground">Track stock, expiry batches, unit conversions, and fractional quantities for the way you sell.</p></article>
-                    <article><h2 class="font-semibold">Run every shift clearly</h2><p class="mt-2 text-sm leading-6 text-muted-foreground">Reconcile cash and e-wallets, manage open tables, and follow service jobs with a clear audit trail.</p></article>
+            <section class="bg-[#153c2c] text-[#fffdf6]">
+                <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
+                    <div class="max-w-2xl">
+                        <p class="text-xs font-black uppercase tracking-[0.18em] text-[#f9c869]">From first sale to shift close</p>
+                        <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">The everyday work, without the extra scramble.</h2>
+                    </div>
+                    <div class="mt-9 grid gap-4 lg:grid-cols-4">
+                        <article class="rounded-3xl border border-white/15 bg-white/[0.06] p-6 lg:col-span-2">
+                            <span class="text-xs font-black tracking-[0.16em] text-[#f9c869]">01 · KEEP SELLING</span>
+                            <h3 class="mt-4 text-xl font-extrabold">The internet can drop. Your counter doesn’t have to.</h3>
+                            <p class="mt-2 max-w-lg text-sm leading-6 text-white/70">Queue POS activity on-device and sync it safely when the connection returns.</p>
+                            <div class="mt-6 flex items-center gap-2 rounded-xl bg-[#0f3022] px-4 py-3 text-sm font-semibold">
+                                <span class="size-2 rounded-full bg-[#f9c869]"></span>
+                                Offline-ready · sync status stays visible
+                            </div>
+                        </article>
+                        <article class="rounded-3xl bg-[#f9c869] p-6 text-[#193126]">
+                            <span class="text-xs font-black tracking-[0.16em] text-[#77551c]">02 · KNOW YOUR STOCK</span>
+                            <h3 class="mt-4 text-xl font-extrabold">Cases, pieces, batches, or kilos.</h3>
+                            <p class="mt-2 text-sm leading-6 text-[#4e5e4f]">Keep everyday inventory in the units and details your store actually uses.</p>
+                        </article>
+                        <article class="rounded-3xl bg-[#e9eee2] p-6 text-[#193126]">
+                            <span class="text-xs font-black tracking-[0.16em] text-[#4f7454]">03 · CLOSE WITH CLARITY</span>
+                            <h3 class="mt-4 text-xl font-extrabold">Every shift has a clear handoff.</h3>
+                            <p class="mt-2 text-sm leading-6 text-[#59685a]">Reconcile cash and e-wallet totals, open tables, and service jobs with an audit trail.</p>
+                        </article>
+                    </div>
                 </div>
             </section>
 
-            <section id="plans" class="mx-auto max-w-7xl scroll-mt-8 px-5 py-20">
-                <div class="mx-auto max-w-2xl text-center">
-                    <h2 class="text-3xl font-bold tracking-tight">Plans that grow with your store</h2>
-                    <p class="mt-3 text-muted-foreground">PHP pricing, clear limits, and no hidden processor fees. Paid checkout is simulated in this MVP.</p>
+            <section id="plans" class="scroll-mt-8 bg-[#f7f2e8]">
+                <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
+                    <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div class="max-w-2xl">
+                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Straightforward pricing</p>
+                            <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
+                        </div>
+                        <p class="max-w-md text-sm leading-6 text-[#657365]">PHP pricing and clear limits. Payment references in this demo are not real charges.</p>
+                    </div>
+                    <div class="mt-9 grid gap-5 lg:grid-cols-3">
+                        <article
+                            v-for="plan in saasPlans"
+                            :key="plan.code"
+                            class="flex flex-col rounded-3xl border p-6 sm:p-7"
+                            :class="plan.code === 'cloud_standard' ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-[0_18px_40px_rgba(21,60,44,0.2)]' : 'border-[#ded6c6] bg-[#fffdf7] text-[#1c3025]'"
+                        >
+                            <p class="text-lg font-extrabold">{{ plan.name }}</p>
+                            <p class="mt-4 text-3xl font-black tracking-tight">{{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-semibold opacity-70"> / month</span></p>
+                            <p class="mt-1 text-sm opacity-70">{{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}</p>
+                            <ul class="mt-6 flex-1 space-y-3 text-sm">
+                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_users') }} seats</li>
+                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_stores') }} stores</li>
+                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_skus') }} active SKUs</li>
+                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
+                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
+                                <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
+                                <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
+                                <li v-for="(enabled, feature) in plan.features" :key="feature">{{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}</li>
+                            </ul>
+                            <Link
+                                :href="`/register?plan_code=${plan.code}`"
+                                class="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl px-4 text-center font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9c869]"
+                                :class="plan.code === 'cloud_standard' ? 'bg-[#f9c869] text-[#183324] hover:bg-[#ffd98c]' : 'border border-[#cfc7b8] hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white'"
+                            >
+                                {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
+                            </Link>
+                        </article>
+                    </div>
+                    <p class="mt-7 text-xs leading-5 text-[#657365]">Prices and quotas come from the active CA-POS plan configuration. Paid checkout is simulated in this MVP.</p>
                 </div>
-                <div class="mt-10 grid gap-5 lg:grid-cols-3">
-                    <article v-for="plan in saasPlans" :key="plan.code" class="flex flex-col rounded-xl border bg-card p-6" :class="plan.code === 'cloud_standard' ? 'ring-2 ring-primary' : ''">
-                        <p class="text-lg font-semibold">{{ plan.name }}</p>
-                        <p class="mt-3 text-3xl font-bold">{{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-normal text-muted-foreground"> / month</span></p>
-                        <p class="mt-1 text-sm text-muted-foreground">{{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}</p>
-                        <ul class="mt-6 flex-1 space-y-3 text-sm">
-                            <li>{{ limit(plan, 'max_users') }} seats</li>
-                            <li>{{ limit(plan, 'max_stores') }} stores</li>
-                            <li>{{ limit(plan, 'max_skus') }} active SKUs</li>
-                            <li>{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
-                            <li>{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
-                            <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
-                            <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
-                            <li v-for="(enabled, feature) in plan.features" :key="feature">{{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}</li>
-                        </ul>
-                        <Link :href="`/register?plan_code=${plan.code}`" class="mt-7 block rounded-md border px-4 py-3 text-center font-medium" :class="plan.code === 'cloud_standard' ? 'border-primary bg-primary text-primary-foreground' : ''">
-                            {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
-                        </Link>
-                    </article>
-                </div>
-                <p class="mt-8 text-center text-xs text-muted-foreground">Prices and quotas come from the active CA-POS plan configuration. Payment references in this demo do not represent real charges.</p>
             </section>
         </main>
     </MarketingLayout>

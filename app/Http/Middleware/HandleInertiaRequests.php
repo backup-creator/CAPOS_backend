@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
             'saasStatus' => $saasStatus,
             'flash' => [
                 'upgradePrompt' => fn () => $request->session()->get('upgrade_prompt'),
+                'categoryNotice' => fn () => $request->session()->get('category_notice'),
             ],
             'isMobileWebview' => (bool) $request->session()->get('ca_pos_mobile_webview', false)
                 || str_contains($request->userAgent() ?? '', 'CA-POS-Mobile'),

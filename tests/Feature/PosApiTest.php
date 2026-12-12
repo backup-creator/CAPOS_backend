@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\InventoryLog;
 use App\Models\Modifier;
@@ -204,6 +205,53 @@ class PosApiTest extends TestCase
         $this->postJson('/pos/terminal/sync/push', ['shifts' => [], 'cash_movements' => [], 'sales' => []])
             ->assertOk()
             ->assertJsonPath('synced_uuids.sales', []);
+    }
+
+    public function test_product_edits_accept_method_spoofed_form_posts(): void
+    {
+        $tenant = Tenant::query()->where('slug', 'standard-demo')->firstOrFail();
+        $admin = User::withoutGlobalScopes()->where('email', 'standard.admin@posdemo.test')->firstOrFail();
+        app(TenantContext::class)->set((int) $tenant->id);
+        $category = Category::create([
+            'name' => 'Product Edit Category',
+            'slug' => 'product-edit-category',
+            'color' => '#dc2626',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Product Before Edit',
+            'cost_price' => 0,
+            'selling_price' => 10,
+            'stock_qty' => 0,
+            'low_stock_threshold' => 5,
+            'unit_name' => 'pcs',
+            'units_per_purchase' => 1,
+            'track_inventory' => true,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->from('/products')->post('/products/'.$product->id, [
+            '_method' => 'put',
+            'category_id' => $category->id,
+            'name' => 'Product After Edit',
+            'cost_price' => 0,
+            'selling_price' => 10000,
+            'stock_qty' => 0,
+            'low_stock_threshold' => 5,
+            'unit_name' => 'pcs',
+            'units_per_purchase' => 1,
+            'track_inventory' => true,
+            'is_active' => true,
+        ])->assertRedirect('/products')
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'category_id' => $category->id,
+            'name' => 'Product After Edit',
+            'selling_price' => 10000,
+        ]);
     }
 
     public function test_sync_pull_includes_deleted_variant_and_modifier_tombstones(): void
