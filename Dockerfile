@@ -31,6 +31,7 @@ RUN sed -ri -e "s!/var/www/html!$APACHE_DOCUMENT_ROOT!g" /etc/apache2/sites-avai
     && sed -ri -e "s/AllowOverride None/AllowOverride All/" /etc/apache2/apache2.conf \
     && composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-scripts \
     && php artisan package:discover --ansi \
+    && php artisan filament:assets --no-interaction \
     && php artisan filament:cache-components \
     && php artisan icons:cache \
     && php artisan storage:link \
