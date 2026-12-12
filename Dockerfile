@@ -1,9 +1,14 @@
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock* ./
+RUN composer install --no-dev --no-scripts --no-interaction --prefer-dist --ignore-platform-reqs
+
 FROM node:20-alpine AS frontend
 WORKDIR /app
-ENV VITE_APP_NAME=CA-POS
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+COPY --from=vendor /app/vendor ./vendor
 RUN npm run build
 
 FROM php:8.2-apache AS app
