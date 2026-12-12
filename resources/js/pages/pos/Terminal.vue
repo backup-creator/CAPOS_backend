@@ -190,6 +190,8 @@ const cashTendered = ref(0);
 const referenceNumber = ref('');
 const online = ref(typeof navigator === 'undefined' || navigator.onLine);
 const syncing = ref(false);
+const foregroundSyncThrottleMs = 30_000;
+let lastSyncStartedAt = 0;
 const syncProblem = ref(false);
 const focusView = ref(['tenant_user', 'cashier'].includes(props.userRole));
 const posLocked = ref(true);
@@ -2057,16 +2059,17 @@ function mergeCustomers(incomingCustomers: Customer[]): Customer[] {
     return [...customers.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function syncNow() {
+async function syncNow(includePendingRecords = true) {
     if (!online.value || syncing.value || !storageReady.value) return;
     syncing.value = true;
+    lastSyncStartedAt = Date.now();
     syncProblem.value = false;
     syncWarningDismissed.value = false;
     try {
         const pendingShifts = state.value.shifts.filter((shift) => !shift.synced);
         const pendingSales = state.value.sales.filter((sale) => !sale.synced);
         const pendingCartVoids = state.value.cartVoids.filter((entry) => !entry.synced);
-        if (pendingShifts.length || pendingSales.length || pendingCartVoids.length) {
+        if (includePendingRecords && (pendingShifts.length || pendingSales.length || pendingCartVoids.length)) {
             const result = await apiRequest<{
                 synced_uuids?: { shifts?: string[]; sales?: string[]; cart_voids?: string[] };
                 errors?: { shifts?: unknown[]; sales?: unknown[]; cart_voids?: unknown[] };
@@ -2199,6 +2202,12 @@ function onOffline() {
     void persist().catch(() => {
         storageError.value = 'Offline sales could not be marked for sync. Keep this browser open and contact a manager.';
     });
+}
+
+function onTerminalResume() {
+    if (document.visibilityState !== 'visible' || !online.value || !storageReady.value || syncing.value) return;
+    if (Date.now() - lastSyncStartedAt < foregroundSyncThrottleMs) return;
+    void syncNow(false);
 }
 
 function onHashChange() {
@@ -2467,6 +2476,8 @@ onMounted(async () => {
     }
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onTerminalResume);
+    document.addEventListener('visibilitychange', onTerminalResume);
     window.addEventListener('hashchange', onHashChange);
     window.addEventListener('keydown', onKeyboard);
 });
@@ -2475,6 +2486,8 @@ onBeforeUnmount(() => {
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);
+    window.removeEventListener('focus', onTerminalResume);
+    document.removeEventListener('visibilitychange', onTerminalResume);
     window.removeEventListener('hashchange', onHashChange);
     window.removeEventListener('keydown', onKeyboard);
     if (clockInterval) clearInterval(clockInterval);

@@ -5,6 +5,13 @@ use App\Models\User;
 use App\Support\TenantContext;
 use Inertia\Testing\AssertableInertia as Assert;
 
+test('visiting the categories path redirects to the products catalog', function () {
+    $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+    app(TenantContext::class)->set((int) $admin->tenant_id);
+
+    $this->actingAs($admin)->get('/categories')->assertRedirect('/products');
+});
+
 test('admins can create and edit category colors', function () {
     $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
     app(TenantContext::class)->set((int) $admin->tenant_id);

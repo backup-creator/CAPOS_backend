@@ -107,6 +107,7 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
             ->middleware('plan.entitlement:max_skus')->name('pos.products.store');
         Route::put('products/{product}', [PosAdminController::class, 'saveProduct'])->name('pos.products.update');
         Route::delete('products/{product}', [PosAdminController::class, 'deleteProduct'])->name('pos.products.delete');
+        Route::get('categories', fn () => redirect()->route('pos.products'))->name('pos.categories.index');
         Route::post('categories', [PosAdminController::class, 'saveCategory'])->name('pos.categories.store');
         Route::put('categories/{category}', [PosAdminController::class, 'saveCategory'])->name('pos.categories.update');
         Route::delete('categories/{category}', [PosAdminController::class, 'deleteCategory'])->name('pos.categories.delete');

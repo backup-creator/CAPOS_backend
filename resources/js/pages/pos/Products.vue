@@ -13,6 +13,7 @@ type ProductForm = {
     has_variants: boolean; track_inventory: boolean; is_active: boolean; image: File | null; batch_number: string; expiry_date: string;
     tax_category: 'standard' | 'exempt' | 'zero_rated' | null;
 };
+type CategoryForm = { name: string; slug: string; sort_order: number; is_active: boolean; color: string };
 type Product = {
     id: number; category_id: number | null; name: string; sku: string | null; barcode: string | null;
     image_path?: string | null;
@@ -25,6 +26,9 @@ type Product = {
 
 const props = defineProps<{ products: Product[]; categories: Category[]; modifiers: Modifier[]; storeMode: string; enabledModules: string[]; vatRegistered: boolean }>();
 const defaultCategoryColor = '#64748b';
+function createCategoryFormDefaults(): CategoryForm {
+    return { name: '', slug: '', sort_order: 0, is_active: true, color: defaultCategoryColor };
+}
 const page = usePage<{ flash?: { upgradePrompt?: UpgradeViolation | null } }>();
 const upgradeViolation = computed(() => page.props.flash?.upgradePrompt ?? null);
 const hasExpiry = computed(() => props.enabledModules.includes('specialty_expiry'));
@@ -45,11 +49,12 @@ const productForm = useForm<ProductForm>(createProductFormDefaults());
 const hasProductDetailErrors = computed(() => Object.keys(productForm.errors).some((field) => (
     !['name', 'category_id', 'selling_price', 'stock_qty'].includes(field)
 )));
-const categoryForm = useForm<{ name: string; slug: string; sort_order: number; is_active: boolean; color: string }>({ name: '', slug: '', sort_order: 0, is_active: true, color: defaultCategoryColor });
+const categoryForm = useForm<CategoryForm>(createCategoryFormDefaults());
 const variantForm = useForm<{ product_id: number | ''; name: string; sku: string; barcode: string; cost_price: number; selling_price: number; is_active: boolean }>({ product_id: '', name: '', sku: '', barcode: '', cost_price: 0, selling_price: 0, is_active: true });
 const modifierForm = useForm<{ name: string; additional_price: number; product_ids: number[]; is_active: boolean }>({ name: '', additional_price: 0, product_ids: [], is_active: true });
 const editingProduct = ref<number | null>(null);
 const editingCategory = ref<number | null>(null);
+const categorySaveNotice = ref('');
 const editingVariant = ref<number | null>(null);
 const editingModifier = ref<number | null>(null);
 const selectedImagePreviewUrl = ref<string | null>(null);
@@ -125,6 +130,8 @@ function editProduct(product: Product) {
     productSettingsOpen.value = false;
 }
 function editCategory(category: Category) {
+    categorySaveNotice.value = '';
+    categoryForm.clearErrors();
     editingCategory.value = category.id;
     categoryForm.defaults({
         name: category.name,
@@ -135,7 +142,16 @@ function editCategory(category: Category) {
     }).reset();
 }
 function submitCategory() {
-    const options = { onSuccess: () => { categoryForm.reset(); editingCategory.value = null; } };
+    const action = editingCategory.value ? 'updated' : 'created';
+    categorySaveNotice.value = '';
+    const options = {
+        onSuccess: () => {
+            categorySaveNotice.value = `Category ${action}.`;
+            categoryForm.defaults(createCategoryFormDefaults()).reset();
+            categoryForm.clearErrors();
+            editingCategory.value = null;
+        },
+    };
     if (editingCategory.value) {
         categoryForm.put(`/categories/${editingCategory.value}`, options);
     } else {
@@ -281,6 +297,15 @@ function focusProductForm() {
 
                 <form class="space-y-3 rounded-xl border bg-card p-5" @submit.prevent="submitCategory">
                     <h2 class="font-semibold">{{ editingCategory ? 'Edit category' : 'Add category' }}</h2>
+                    <p v-if="categorySaveNotice" role="status" aria-live="polite" class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{{ categorySaveNotice }}</p>
+                    <div v-if="Object.keys(categoryForm.errors).length" role="alert" class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                        <p class="font-medium">Category could not be saved:</p>
+                        <ul class="mt-1 list-disc space-y-1 pl-5">
+                            <li v-for="(message, field) in categoryForm.errors" :key="field">
+                                <span class="font-medium">{{ field }}:</span> {{ message }}
+                            </li>
+                        </ul>
+                    </div>
                     <label class="grid gap-1 text-sm">Name<input v-model="categoryForm.name" required class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Slug (optional)<input v-model="categoryForm.slug" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Sort order<input v-model.number="categoryForm.sort_order" type="number" min="0" class="rounded-md border bg-background px-3 py-2"></label>
@@ -290,10 +315,9 @@ function focusProductForm() {
                             <input v-model="categoryForm.color" type="color" aria-label="POS display color" class="h-11 w-14 rounded-md border bg-background p-1">
                             <span class="font-mono text-xs text-muted-foreground">{{ categoryForm.color }}</span>
                         </span>
-                        <span v-if="categoryForm.errors.color" class="text-xs text-destructive">{{ categoryForm.errors.color }}</span>
                     </label>
                     <label class="flex items-center gap-2 text-sm"><input v-model="categoryForm.is_active" type="checkbox"> Active</label>
-                    <button class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">Save category</button>
+                    <button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:cursor-wait disabled:opacity-60" :disabled="categoryForm.processing">{{ categoryForm.processing ? 'Saving category…' : 'Save category' }}</button>
                     <ul class="divide-y pt-2 text-sm"><li v-for="category in categories" :key="category.id" class="flex items-center justify-between py-2"><span class="flex items-center gap-2"><span class="size-3 rounded-full border border-border" :style="{ backgroundColor: category.color || defaultCategoryColor }" aria-hidden="true"></span>{{ category.name }}</span><span class="flex gap-3"><button type="button" class="underline" @click="editCategory(category)">Edit</button><button type="button" class="text-destructive underline" @click="remove(`/categories/${category.id}`)">Archive</button></span></li></ul>
                 </form>
             </section>
