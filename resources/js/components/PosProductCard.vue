@@ -22,6 +22,7 @@ const props = defineProps<{
     displayPrice: number;
     availableStock: number;
     categoryName?: string;
+    categoryColor?: string | null;
     hasSpecialtyExpiry: boolean;
     hasOptions: boolean;
     allowNegativeStock?: boolean;
@@ -62,7 +63,7 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
 
 <template>
     <article class="group flex min-w-0 flex-col overflow-hidden border border-[var(--pos-border)] bg-[var(--pos-surface)] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md" :class="compact ? 'rounded-xl' : 'rounded-2xl'">
-        <div v-if="!compact || showPhoto" class="relative overflow-hidden bg-[var(--pos-secondary)]" :class="compact ? (showPhoto ? 'h-32 sm:h-36' : 'h-20 sm:h-24') : 'aspect-[4/3]'">
+        <div v-if="!compact || showPhoto" class="relative overflow-hidden bg-[var(--pos-bg)]" :class="compact ? (showPhoto ? 'h-32 sm:h-36' : 'h-20 sm:h-24') : 'aspect-[4/3]'">
             <img
                 v-if="imageUrl && failedImageUrl !== imageUrl"
                 :src="imageUrl"
@@ -75,18 +76,9 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
                 <span class="text-4xl font-bold" aria-hidden="true">{{ product.name.charAt(0).toUpperCase() }}</span>
                 <span v-if="categoryName" class="max-w-[90%] truncate text-xs font-medium opacity-70">{{ categoryName }}</span>
             </div>
-            <span
-                v-if="strictOutOfStock"
-                class="absolute left-2 top-2 rounded-full bg-[var(--pos-danger)] px-2.5 py-1 text-xs font-bold text-white"
-            >Sold out</span>
-            <span
-                v-else-if="oversellAvailable"
-                class="absolute left-2 top-2 rounded-full bg-[var(--pos-warning)] px-2.5 py-1 text-xs font-bold text-slate-950"
-            >{{ availableStock < 0 ? `${availableStock} in stock` : '0 in stock' }} — Oversell</span>
-            <span
-                v-else-if="product.track_inventory && availableStock <= 5"
-                class="absolute left-2 top-2 rounded-full bg-[var(--pos-warning)] px-2.5 py-1 text-xs font-bold text-slate-950"
-            >Low stock</span>
+            <span v-if="strictOutOfStock" class="pos-stock-badge pos-stock-badge--danger absolute left-2 top-2">Sold out</span>
+            <span v-else-if="oversellAvailable" class="pos-stock-badge pos-stock-badge--warning absolute left-2 top-2">{{ availableStock < 0 ? `${availableStock} in stock` : '0 in stock' }} — Oversell</span>
+            <span v-else-if="product.track_inventory && availableStock <= 5" class="pos-stock-badge pos-stock-badge--warning absolute left-2 top-2">Low stock</span>
             <span
                 v-if="hasSpecialtyExpiry && expiryWarning"
                 class="absolute right-2 top-2 rounded-full bg-[var(--pos-danger)] px-2.5 py-1 text-xs font-bold text-white"
@@ -100,9 +92,9 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
             </div>
 
             <div class="flex min-h-6 flex-wrap items-center gap-1.5">
-                <span v-if="compact && !showPhoto && strictOutOfStock" class="rounded-md bg-[var(--pos-danger)] px-2 py-1 text-xs font-bold text-white">Sold out · Manager restock</span>
-                <span v-else-if="compact && !showPhoto && oversellAvailable" class="rounded-md bg-[var(--pos-warning)] px-2 py-1 text-xs font-bold text-slate-950">{{ availableStock < 0 ? `${availableStock} in stock` : '0 in stock' }} · Oversell</span>
-                <span v-if="product.track_inventory" class="rounded-md bg-[var(--pos-secondary)] px-2 py-1 text-xs font-medium text-[var(--pos-text)]">
+                <span v-if="compact && !showPhoto && strictOutOfStock" class="pos-stock-badge pos-stock-badge--danger">Sold out · Manager restock</span>
+                <span v-else-if="compact && !showPhoto && oversellAvailable" class="pos-stock-badge pos-stock-badge--warning">{{ availableStock < 0 ? `${availableStock} in stock` : '0 in stock' }} · Oversell</span>
+                <span v-if="product.track_inventory" class="pos-stock-badge pos-stock-badge--neutral">
                     {{ Number.isFinite(availableStock) ? availableStock : product.stock_qty }} {{ product.unit_name }} left
                 </span>
                 <span v-if="product.wholesale_price" class="rounded-md border border-[var(--pos-border)] px-2 py-1 text-xs font-medium text-[var(--pos-text)]">
@@ -129,5 +121,6 @@ const oversellAvailable = computed(() => outOfStock.value && props.allowNegative
                 </button>
             </div>
         </div>
+        <div class="pos-product-card__category-accent" :style="{ backgroundColor: categoryColor || 'var(--pos-category-fallback)' }" aria-hidden="true"></div>
     </article>
 </template>

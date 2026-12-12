@@ -87,6 +87,8 @@ html {
     --pos-muted: hsl(var(--muted-foreground));
     --pos-border: hsl(var(--border));
     --pos-primary: hsl(var(--primary));
+    --pos-focus: hsl(var(--ring));
+    --pos-category-fallback: #64748b;
     --pos-secondary: hsl(var(--secondary));
     --pos-accent: hsl(var(--accent));
     --pos-success: #166534;
@@ -212,16 +214,41 @@ html {
 }
 
 .pos-theme :focus-visible {
-    outline: 2px solid var(--pos-primary);
-    outline-offset: 0;
+    outline: 2px solid var(--pos-focus);
+    outline-offset: 2px;
 }
 
 .pos-theme input:not([type='checkbox']):not([type='radio']):focus-visible,
 .pos-theme select:focus-visible,
 .pos-theme textarea:focus-visible {
     border-color: var(--pos-primary);
-    outline: none;
+    outline: 2px solid var(--pos-focus);
+    outline-offset: 2px;
     box-shadow: none;
+}
+
+.pos-stock-badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold leading-4;
+}
+
+.pos-stock-badge--danger {
+    background: var(--pos-danger);
+    color: #fff;
+}
+
+.pos-stock-badge--warning {
+    background: var(--pos-warning);
+    color: #111827;
+}
+
+.pos-stock-badge--neutral {
+    background: var(--pos-secondary);
+    color: var(--pos-text);
+}
+
+.pos-product-card__category-accent {
+    height: 0.25rem;
+    flex-shrink: 0;
 }
 
 .pos-theme details[open] > summary svg {

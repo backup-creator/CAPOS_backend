@@ -53,11 +53,11 @@ const footerNavItems: NavItem[] = [];
 </script>
 
 <template>
-    <Sidebar collapsible="icon" variant="inset">
-        <SidebarHeader>
+    <Sidebar collapsible="icon" variant="inset" class="border-r border-sidebar-border/70">
+        <SidebarHeader class="border-b border-sidebar-border/70 px-3 py-3">
             <SidebarMenu>
                 <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child>
+                    <SidebarMenuButton size="lg" as-child class="h-12 rounded-xl px-2 transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring">
                         <Link :href="page.props.auth.user.role === 'tenant_user'
                             ? route('pos.terminal')
                             : page.props.auth.user.role === 'platform_admin'
@@ -70,11 +70,11 @@ const footerNavItems: NavItem[] = [];
             </SidebarMenu>
         </SidebarHeader>
 
-        <SidebarContent>
+        <SidebarContent class="gap-2 px-2 py-4">
             <NavMain :items="mainNavItems" />
         </SidebarContent>
 
-        <SidebarFooter>
+        <SidebarFooter class="border-t border-sidebar-border/70 p-3">
             <NavFooter :items="footerNavItems" />
             <NavUser />
         </SidebarFooter>

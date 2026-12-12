@@ -121,9 +121,11 @@ class PosAdminController extends Controller
             'slug' => ['nullable', 'string', 'max:255'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
+            'color' => ['sometimes', 'required', 'string', 'regex:/\A#[0-9A-Fa-f]{6}\z/'],
         ]);
         $validated['slug'] = Str::slug($validated['slug'] ?: $validated['name']);
         $validated['sort_order'] ??= 0;
+        $validated['color'] ??= $category?->color ?? Category::DEFAULT_COLOR;
         $categoryQuery = Category::withTrashed()->where('slug', $validated['slug']);
         if ($category) {
             $categoryQuery->where('id', '!=', $category->id);

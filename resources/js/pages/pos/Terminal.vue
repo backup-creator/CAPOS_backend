@@ -10,7 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 type Modifier = { id: number; name: string; additional_price: string | number };
 type Variant = { id: number; name: string; cost_price: string | number; selling_price: string | number; is_active?: boolean };
-type Category = { id: number; name: string; is_active?: boolean; deleted_at?: string | null };
+type Category = { id: number; name: string; color?: string | null; is_active?: boolean; deleted_at?: string | null };
 type Product = {
     id: number; category_id: number | null; name: string; sku: string | null; barcode: string | null;
     cost_price: string | number; selling_price: string | number; stock_qty: string | number;
@@ -434,7 +434,7 @@ const configuredPayments = computed(() => {
     return enabled.length ? enabled : [];
 });
 const categoriesForFilter = computed(() => [{ id: null, name: 'All items' }, ...state.value.categories.map((category) => ({
-    id: category.id, name: category.name,
+    id: category.id, name: category.name, color: category.color,
 }))]);
 const isScanFirst = computed(() => focusView.value && viewMode.value === 'scan-first');
 const isCompactTiles = computed(() => focusView.value && viewMode.value === 'compact-tiles');
@@ -2495,8 +2495,8 @@ onBeforeUnmount(() => {
             :class="[
                 'pos-theme',
                 focusView
-                    ? 'flex min-h-dvh flex-col gap-3 overflow-x-hidden p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:h-full md:min-h-0 md:overflow-hidden md:pb-3'
-                    : 'space-y-4 overflow-x-hidden p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-6',
+                    ? 'flex min-h-dvh flex-col gap-4 overflow-x-hidden p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:h-full md:min-h-0 md:gap-4 md:overflow-hidden md:p-4 md:pb-4'
+                    : 'space-y-5 overflow-x-hidden p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-6',
             ]"
         >
             <header v-if="focusView" class="z-30 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-3 py-2 shadow-sm sm:px-4">
@@ -2686,12 +2686,12 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
-            <div :class="focusView ? 'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[minmax(0,1fr)_minmax(22.5rem,23.75rem)]' : 'grid min-w-0 items-start grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.72fr)]'">
-                <section :class="focusView ? 'flex min-h-0 min-w-0 flex-col gap-2 md:overflow-hidden' : 'min-w-0 space-y-4'">
+            <div :class="focusView ? 'grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1fr)_minmax(22rem,34%)]' : 'grid min-w-0 items-start grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,34%)]'">
+                <section :class="focusView ? 'flex min-h-0 min-w-0 flex-col gap-3 md:overflow-hidden md:rounded-2xl md:border md:border-[var(--pos-border)] md:bg-[var(--pos-surface)] md:p-3 md:shadow-sm lg:p-4' : 'min-w-0 space-y-4'">
                     <div :class="focusView ? 'sticky top-0 z-20 -mx-3 flex flex-col gap-2 bg-[var(--pos-bg)] px-3 py-2 sm:flex-row md:static md:mx-0 md:bg-transparent md:p-0' : 'flex flex-col gap-3 sm:flex-row'">
                         <label class="relative flex-1">
                             <span class="sr-only">Search products by name, SKU, or barcode</span>
-                            <input ref="searchInput" v-model="search" type="search" autocomplete="off" :placeholder="isScanFirst ? 'Scan barcode or enter SKU / product name…' : 'Search products, SKU, or barcode…'" class="min-h-12 w-full rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-4 text-base text-[var(--pos-text)] shadow-sm outline-none" @keydown.enter.prevent="handleSearchEnter">
+                            <input ref="searchInput" v-model="search" type="search" autocomplete="off" :placeholder="isScanFirst ? 'Scan barcode or enter SKU / product name…' : 'Search products, SKU, or barcode…'" class="min-h-12 w-full rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-4 text-base text-[var(--pos-text)] shadow-sm outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]/30" @keydown.enter.prevent="handleSearchEnter">
                         </label>
                         <div class="flex shrink-0 items-center gap-2">
                             <button v-if="isScanFirst" type="button" class="min-h-12 rounded-xl bg-[var(--pos-primary)] px-3 text-sm font-bold text-white hover:opacity-90 sm:px-4" @click="openItemLookup()">Browse Items (F2)</button>
@@ -2699,15 +2699,15 @@ onBeforeUnmount(() => {
                                 <input type="checkbox" class="size-5 rounded border-[var(--pos-border)]" :checked="showPhotos" @change="setShowPhotos(($event.target as HTMLInputElement).checked)">
                                 Show Photos
                             </label>
-                            <button v-if="focusView" type="button" class="min-h-12 rounded-xl border border-[var(--pos-border)] px-4 text-sm font-semibold hover:bg-[var(--pos-secondary)] md:hidden" @click="mobileCartOpen = true">
+                            <button v-if="focusView" type="button" class="min-h-12 rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-4 text-sm font-semibold text-[var(--pos-text)] shadow-sm transition hover:bg-[var(--pos-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)] md:hidden" @click="mobileCartOpen = true">
                                 Cart · {{ state.cart.length }} · {{ money(grandTotal) }}
                             </button>
                         </div>
                     </div>
 
                     <nav v-if="!isScanFirst" :class="focusView ? 'sticky top-[4.25rem] z-10 -mx-3 flex gap-2 overflow-x-auto bg-[var(--pos-bg)] px-3 pb-2 md:static md:mx-0 md:shrink-0 md:bg-transparent md:px-0' : 'flex gap-2 overflow-x-auto pb-1'" aria-label="Product categories">
-                        <button v-for="category in categoriesForFilter" :key="category.id ?? 'all'" type="button" class="min-h-12 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold" :class="selectedCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white' : 'bg-[var(--pos-surface)] text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]'" @click="selectedCategory = category.id">
-                            {{ category.name }}
+                        <button v-for="category in categoriesForFilter" :key="category.id ?? 'all'" type="button" class="min-h-12 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" :class="selectedCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white shadow-sm' : 'bg-[var(--pos-surface)] text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]'" :style="category.id === null ? undefined : { borderColor: category.color || 'var(--pos-category-fallback)' }" :aria-pressed="selectedCategory === category.id" @click="selectedCategory = category.id">
+                            <span v-if="category.id !== null" class="mr-2 inline-block size-2.5 rounded-full border border-[var(--pos-border)] align-middle" :style="{ backgroundColor: category.color || 'var(--pos-category-fallback)' }" aria-hidden="true"></span>{{ category.name }}
                         </button>
                     </nav>
 
@@ -2796,6 +2796,7 @@ onBeforeUnmount(() => {
                             :available-stock="availableStock(product.id)"
                             :allow-negative-stock="Boolean(state.settings?.allow_negative_stock)"
                             :category-name="state.categories.find((category) => category.id === product.category_id)?.name"
+                            :category-color="state.categories.find((category) => category.id === product.category_id)?.color"
                             :has-specialty-expiry="hasSpecialtyExpiry"
                             :has-options="productNeedsCustomization(product)"
                             :compact="isCompactTiles"
@@ -2803,7 +2804,7 @@ onBeforeUnmount(() => {
                             @add="selectProduct(product)"
                         />
                     </div>
-                    <div v-else-if="!isScanFirst" class="rounded-xl border border-dashed bg-card p-8 text-center">
+                    <div v-else-if="!isScanFirst" class="rounded-2xl border border-dashed border-[var(--pos-border)] bg-[var(--pos-surface)] p-8 text-center shadow-sm">
                         <h2 class="font-semibold">{{ state.catalog.length ? 'No products found' : 'No products in this catalog yet' }}</h2>
                         <p class="mt-1 text-sm text-muted-foreground">{{ search || selectedCategory !== null ? 'Try another search or choose a different category.' : 'Ask a store manager to add products before checkout.' }}</p>
                         <Link v-if="userRole === 'tenant_admin' && !state.catalog.length" href="/products" class="mt-4 inline-flex min-h-11 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">Add your first product</Link>
@@ -2813,6 +2814,9 @@ onBeforeUnmount(() => {
                 <div v-if="focusView && mobileCartOpen" class="fixed inset-0 z-30 bg-slate-950/55 md:hidden" aria-hidden="true" @click="mobileCartOpen = false"></div>
                 <aside
                     ref="cartElement"
+                    :role="focusView && mobileCartOpen ? 'dialog' : undefined"
+                    :aria-modal="focusView && mobileCartOpen ? 'true' : undefined"
+                    aria-label="Current order"
                     :class="[
                         'min-w-0',
                         focusView ? 'pos-checkout-panel' : '',
@@ -2820,7 +2824,7 @@ onBeforeUnmount(() => {
                             ? mobileCartOpen
                                 ? 'fixed inset-x-0 bottom-0 z-40 flex max-h-[calc(100dvh-0.5rem)] flex-col overflow-hidden rounded-t-3xl border border-[var(--pos-border)] bg-[var(--pos-surface)] p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-2xl md:static md:z-auto md:max-h-none md:rounded-2xl md:p-4 md:shadow-sm'
                                 : 'hidden md:flex md:min-h-0 md:flex-col md:overflow-hidden md:rounded-2xl md:border md:border-[var(--pos-border)] md:bg-[var(--pos-surface)] md:p-4 md:shadow-sm'
-                            : 'space-y-4 rounded-xl border bg-card p-4 shadow-sm xl:sticky xl:top-4 md:p-5',
+                            : 'space-y-4 rounded-2xl border border-[var(--pos-border)] bg-[var(--pos-surface)] p-4 shadow-sm xl:sticky xl:top-4 md:p-5',
                     ]"
                 >
                     <div :class="focusView ? 'pos-checkout-content pos-hidden-scrollbar flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto pr-1 md:pr-2' : 'space-y-4'">
@@ -2938,7 +2942,7 @@ onBeforeUnmount(() => {
                             </label>
                         </article>
                     </div>
-                    <div v-else-if="!state.cart.length && (!isScanFirst || mobileCartOpen)" class="rounded-lg bg-muted/40 p-6 text-center">
+                    <div v-else-if="!state.cart.length && (!isScanFirst || mobileCartOpen)" class="rounded-2xl border border-dashed border-[var(--pos-border)] bg-[var(--pos-bg)] p-6 text-center">
                         <p class="font-medium">Your cart is empty</p>
                         <p class="mt-1 text-sm text-muted-foreground">Choose a product to start an order.</p>
                     </div>
@@ -3000,8 +3004,8 @@ onBeforeUnmount(() => {
 
                         <p v-if="checkoutError" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-900" role="alert">{{ checkoutError }}</p>
                         <div class="pos-checkout-actions grid grid-cols-2 gap-2">
-                            <button type="button" class="min-h-12 rounded-lg border px-3 text-sm font-semibold hover:bg-muted disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save as open tab' : 'Park order' }}</button>
-                            <button type="button" class="min-h-12 rounded-lg bg-emerald-700 px-3 text-base font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50" :disabled="!canCheckout || checkoutBusy" title="Keyboard shortcut: Ctrl+Enter" @click="checkout">Complete sale</button>
+                            <button type="button" class="min-h-12 rounded-lg border border-[var(--pos-border)] px-3 text-sm font-semibold text-[var(--pos-text)] transition hover:bg-[var(--pos-secondary)] disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save as open tab' : 'Park order' }}</button>
+                            <button type="button" class="min-h-12 rounded-lg bg-[var(--pos-primary)] px-3 text-base font-bold text-white shadow-sm transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--pos-surface)] disabled:cursor-not-allowed disabled:opacity-50" :disabled="!canCheckout || checkoutBusy" title="Keyboard shortcut: Ctrl+Enter" @click="checkout">Complete sale</button>
                         </div>
                         <p v-if="!currentShift" class="pos-checkout-shortcut text-center text-xs text-muted-foreground">Open a shift to enable checkout. Press Ctrl+Enter for quick checkout.</p>
                         <p v-else class="pos-checkout-shortcut text-center text-xs text-muted-foreground">Press Ctrl+Enter to complete this sale · Changes save to this device first.</p>
@@ -3014,24 +3018,24 @@ onBeforeUnmount(() => {
                         </div>
                         <p class="text-center text-xs text-[var(--pos-muted)]">Payment options appear at checkout.</p>
                         <div class="pos-checkout-actions grid grid-cols-2 gap-2">
-                            <button type="button" class="min-h-12 rounded-lg border border-[var(--pos-border)] px-3 text-sm font-semibold hover:bg-[var(--pos-secondary)] disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save tab' : 'Park order' }}</button>
-                            <button type="button" class="min-h-12 rounded-lg bg-[var(--pos-primary)] px-3 text-sm font-bold text-primary-foreground disabled:opacity-50" :disabled="!state.cart.length || checkoutBusy" @click="openMobileCheckout">Checkout</button>
+                            <button type="button" class="min-h-12 rounded-lg border border-[var(--pos-border)] px-3 text-sm font-semibold text-[var(--pos-text)] transition hover:bg-[var(--pos-secondary)] disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save tab' : 'Park order' }}</button>
+                            <button type="button" class="min-h-12 rounded-lg bg-[var(--pos-primary)] px-3 text-sm font-bold text-white shadow-sm transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)] disabled:opacity-50" :disabled="!state.cart.length || checkoutBusy" @click="openMobileCheckout">Checkout</button>
                         </div>
                     </div>
                     <div v-if="focusView" class="grid shrink-0 grid-cols-2 gap-2 border-t border-[var(--pos-border)] pt-3 md:hidden">
-                        <button type="button" class="min-h-12 rounded-xl border border-[var(--pos-border)] px-3 text-sm font-semibold disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save tab' : 'Park order' }}</button>
-                        <button type="button" class="min-h-12 rounded-xl bg-[var(--pos-primary)] px-3 text-sm font-bold text-white disabled:opacity-50" :disabled="!state.cart.length || checkoutBusy" @click="openMobileCheckout">Checkout · {{ money(grandTotal) }}</button>
+                        <button type="button" class="min-h-12 rounded-xl border border-[var(--pos-border)] px-3 text-sm font-semibold text-[var(--pos-text)] transition hover:bg-[var(--pos-secondary)] disabled:opacity-50" :disabled="!state.cart.length" @click="parkOrder">{{ hasRestaurant ? 'Save tab' : 'Park order' }}</button>
+                        <button type="button" class="min-h-12 rounded-xl bg-[var(--pos-primary)] px-3 text-sm font-bold text-white shadow-sm transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)] disabled:opacity-50" :disabled="!state.cart.length || checkoutBusy" @click="openMobileCheckout">Checkout · {{ money(grandTotal) }}</button>
                     </div>
                 </aside>
             </div>
 
-            <div v-if="focusView && !mobileCartOpen && !mobileCheckoutOpen" class="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--pos-border)] bg-[var(--pos-surface)] px-3 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] pb-[max(.5rem,env(safe-area-inset-bottom))] md:hidden">
+            <div v-if="focusView && !mobileCartOpen && !mobileCheckoutOpen" class="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--pos-border)] bg-[var(--pos-surface)] px-3 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] pb-[max(.5rem,env(safe-area-inset-bottom))] md:hidden" role="region" aria-label="Cart total and actions">
                 <div class="mx-auto flex max-w-2xl items-center justify-between gap-3">
                     <div class="min-w-0">
                         <p class="text-xs text-[var(--pos-muted)]">{{ state.cart.length }} item{{ state.cart.length === 1 ? '' : 's' }}</p>
                         <p class="truncate text-lg font-extrabold tabular-nums text-[var(--pos-primary)]">{{ money(grandTotal) }}</p>
                     </div>
-                    <button type="button" class="min-h-12 min-w-36 rounded-xl bg-[var(--pos-primary)] px-5 font-bold text-white disabled:opacity-50" :disabled="!state.cart.length" @click="mobileCartOpen = true">
+                    <button type="button" class="min-h-12 min-w-36 rounded-xl bg-[var(--pos-primary)] px-5 font-bold text-white shadow-sm transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--pos-surface)] disabled:opacity-50" :disabled="!state.cart.length" @click="mobileCartOpen = true">
                         View Cart
                     </button>
                 </div>
@@ -3100,7 +3104,7 @@ onBeforeUnmount(() => {
                         <input ref="lookupSearchInput" v-model="lookupSearch" type="search" autocomplete="off" class="min-h-12 w-full rounded-xl border border-[var(--pos-border)] bg-[var(--pos-surface)] px-4 text-base outline-none focus-visible:ring-2 focus-visible:ring-[var(--pos-primary)]" placeholder="Product name, SKU, or barcode…" @keydown.enter.prevent="handleLookupEnter">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <nav class="flex min-w-0 flex-1 gap-2 overflow-x-auto" aria-label="Lookup categories">
-                                <button v-for="category in categoriesForFilter" :key="category.id ?? 'lookup-all'" type="button" class="min-h-11 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold" :class="lookupCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white' : 'hover:bg-[var(--pos-secondary)]'" @click="lookupCategory = category.id">{{ category.name }}</button>
+                                <button v-for="category in categoriesForFilter" :key="category.id ?? 'lookup-all'" type="button" class="min-h-11 shrink-0 rounded-full border border-[var(--pos-border)] px-4 text-sm font-semibold" :class="lookupCategory === category.id ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)] text-white' : 'hover:bg-[var(--pos-secondary)]'" :style="category.id === null ? undefined : { borderColor: category.color || 'var(--pos-category-fallback)' }" @click="lookupCategory = category.id"><span v-if="category.id !== null" class="mr-2 inline-block size-2.5 rounded-full border border-[var(--pos-border)] align-middle" :style="{ backgroundColor: category.color || 'var(--pos-category-fallback)' }" aria-hidden="true"></span>{{ category.name }}</button>
                             </nav>
                             <label class="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-[var(--pos-border)] px-3 text-sm font-semibold">
                                 <input type="checkbox" class="size-5 rounded border-[var(--pos-border)]" :checked="showPhotos" aria-label="Show product photos" @change="setShowPhotos(($event.target as HTMLInputElement).checked)">
@@ -3117,6 +3121,7 @@ onBeforeUnmount(() => {
                                 :display-price="productPrice(product) + selectedModifierList(product).reduce((sum, modifier) => sum + Number(modifier.additional_price), 0)"
                                 :available-stock="availableStock(product.id)"
                                 :category-name="state.categories.find((category) => category.id === product.category_id)?.name"
+                                :category-color="state.categories.find((category) => category.id === product.category_id)?.color"
                                 :has-specialty-expiry="hasSpecialtyExpiry"
                                 :has-options="productNeedsCustomization(product)"
                                 compact

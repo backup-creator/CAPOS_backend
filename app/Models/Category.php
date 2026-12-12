@@ -10,7 +10,11 @@ class Category extends Model
 {
     use BelongsToTenant, SoftDeletes;
 
-    protected $fillable = ['name', 'slug', 'sort_order', 'is_active'];
+    public const DEFAULT_COLOR = '#64748b';
+
+    protected $attributes = ['color' => self::DEFAULT_COLOR];
+
+    protected $fillable = ['name', 'slug', 'sort_order', 'is_active', 'color'];
 
     protected function casts(): array
     {
