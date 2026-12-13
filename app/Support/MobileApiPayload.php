@@ -7,6 +7,7 @@ use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\EntitlementService;
+use App\Services\SaaS\PlanEntitlementService;
 use App\Services\StoreAccessService;
 
 class MobileApiPayload
@@ -15,9 +16,14 @@ class MobileApiPayload
         User $user,
         Tenant $tenant,
         EntitlementService $entitlements,
+        PlanEntitlementService $plans,
         StoreAccessService $storeAccess,
     ): array {
         $settings = StoreSetting::query()->first();
+        $plan = $entitlements->planFor($tenant);
+        $planEntitlements = $plans->plan($tenant);
+        $tenantSubscription = $plans->subscription($tenant);
+        $legacySubscription = $tenantSubscription ? null : $entitlements->subscriptionFor($tenant);
         $availableModules = $entitlements->availableModules($tenant);
         $configuredModules = $settings?->enabled_modules
             ?? StoreArchetypes::modulesForPreset($tenant->store_mode);
@@ -41,10 +47,26 @@ class MobileApiPayload
                 'store_archetype' => $tenant->store_mode,
             ],
             'entitlements' => [
-                'plan' => $entitlements->planFor($tenant)->only(['id', 'name', 'slug']),
+                'plan' => [
+                    ...$plan->only(['id', 'name', 'slug']),
+                    'code' => $planEntitlements['code'],
+                ],
+                'features' => $planEntitlements['features'],
+                'limits' => $planEntitlements['limits'],
                 'available_modules' => $availableModules,
                 'enabled_modules' => array_values(array_intersect($configuredModules, $availableModules)),
                 'archetype_modules' => StoreArchetypes::modulesForPreset($tenant->store_mode),
+            ],
+            'subscription' => [
+                'status' => $tenantSubscription?->status ?? $legacySubscription?->status,
+                'cancel_at_period_end' => $tenantSubscription?->cancel_at_period_end
+                    ?? $legacySubscription?->cancel_at_period_end,
+                'trial_ends_at' => $tenantSubscription?->trial_ends_at?->toIso8601String()
+                    ?? $legacySubscription?->trial_ends_at?->toIso8601String(),
+                'current_period_end' => $tenantSubscription?->current_period_end?->toIso8601String()
+                    ?? $legacySubscription?->current_period_end?->toIso8601String(),
+                'grace_period_ends_at' => $tenantSubscription?->grace_period_ends_at?->toIso8601String()
+                    ?? $legacySubscription?->grace_ends_at?->toIso8601String(),
             ],
             'store_settings' => [
                 'allow_negative_stock' => $settings?->allow_negative_stock

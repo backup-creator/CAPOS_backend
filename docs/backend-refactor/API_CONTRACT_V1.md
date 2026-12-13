@@ -46,6 +46,41 @@ All sync routes require Sanctum authentication and validate each selected
 request shapes return JSON validation errors; item-level rejections follow the
 endpoint-specific partial-sync response documented below.
 
+Mobile Cloud identity is consistent across login, `/auth/me`, and bootstrap.
+It includes `stores[]` (`store_uuid`, `name`), `entitlements.plan`
+(`id`, `name`, `slug`, SaaS `code`), `entitlements.features`,
+`entitlements.limits`, the three separate module lists, and a top-level
+`subscription` object (`status`, `cancel_at_period_end`, `trial_ends_at`,
+`current_period_end`, `grace_period_ends_at`). `store_settings` includes
+`allow_negative_stock`, `require_pin_for_line_void`, `vat_registered`,
+`vat_rate`, `payment_config`, and `updated_at`; bootstrap adds selected
+`store_uuid` and `tax_regime`. Receipt identity uses
+`receipt_settings.receipt_tin` and `receipt_settings.receipt_header_note`.
+
+`StoreSetting.vat_registered` and `vat_rate` are authoritative in bootstrap:
+`tax_regime` is `VAT_REGISTERED` when registration is enabled and `NON_VAT`
+otherwise. Cloud clients resolve entitlements from this persisted SaaS
+payload. Signed `CAPOS1` license verification is restricted to Standalone
+mode and must not overwrite Cloud entitlements.
+
+Authenticated POS/workspace mutations and settings enforce subscription
+usability. Login/logout remain available. `POST /api/v1/mobile/sales/sync`
+deliberately omits `subscription.access` so queued sales can replay when
+billing is unusable; normal API usage and plan quotas still apply. Cloud
+clients retain each queued sale's originating `store_uuid`; a per-sale UUID
+takes precedence over the optional top-level default.
+
+The implemented mobile routes are `POST /auth/login`, `POST /auth/logout`,
+`GET /auth/me`, `GET /bootstrap`, `PATCH /store-settings`,
+`POST /admin-bridge-token`, `POST /pin/verify`,
+`GET /business-day/current`, `POST /business-day/start`,
+`POST /business-day/reopen`, `GET /business-day/z-reading-preview`,
+`POST /business-day/end`, `POST /shifts/start`,
+`GET /shifts/current/x-reading`, `POST /shifts/end`,
+`GET|POST /loyalty/customers`, `POST /sales/sync`,
+`GET /sales/{sale}/receipt`, `POST /refunds/sync`,
+`POST /drawer/petty-cash/sync`, and `POST /loyalty/points/sync`.
+
 ## 2. Authentication
 
 ### `POST /api/v1/mobile/auth/login`
@@ -71,6 +106,7 @@ Request:
         "email": "store.admin@example.test",
         "role": "tenant_admin"
     },
+    "stores": [{"store_uuid": "550e8400-e29b-41d4-a716-446655440000", "name": "Example Store"}],
     "tenant": {
         "id": 7,
         "uuid": "550e8400-e29b-41d4-a716-446655440000",
@@ -79,8 +115,34 @@ Request:
         "status": "active",
         "store_archetype": "retail"
     },
-    "entitlements": {},
-    "store_settings": {},
+    "entitlements": {
+        "plan": {
+            "id": 3,
+            "name": "Premium",
+            "slug": "premium",
+            "code": "cloud_premium"
+        },
+        "features": {},
+        "limits": {},
+        "available_modules": ["retail", "cafe", "restaurant"],
+        "enabled_modules": ["retail", "cafe"],
+        "archetype_modules": ["retail"]
+    },
+    "subscription": {
+        "status": "trialing",
+        "cancel_at_period_end": false,
+        "trial_ends_at": "2026-12-27T00:00:00+00:00",
+        "current_period_end": "2027-01-13T00:00:00+00:00",
+        "grace_period_ends_at": null
+    },
+    "store_settings": {
+        "allow_negative_stock": true,
+        "require_pin_for_line_void": false,
+        "vat_registered": true,
+        "vat_rate": "12.00",
+        "payment_config": {"cash": {"enabled": true}},
+        "updated_at": "2026-12-13T00:00:00+00:00"
+    },
     "receipt_settings": {}
 }
 ```
@@ -117,9 +179,39 @@ Request: `{}`.
         "role": "tenant_admin"
     },
     "tenant": {},
-    "entitlements": {},
-    "store_settings": {},
-    "receipt_settings": {}
+    "stores": [],
+    "entitlements": {
+        "plan": {
+            "id": 3,
+            "name": "Premium",
+            "slug": "premium",
+            "code": "cloud_premium"
+        },
+        "features": {},
+        "limits": {},
+        "available_modules": ["retail", "cafe", "restaurant"],
+        "enabled_modules": ["retail", "cafe"],
+        "archetype_modules": ["retail"]
+    },
+    "subscription": {
+        "status": "trialing",
+        "cancel_at_period_end": false,
+        "trial_ends_at": "2026-12-27T00:00:00+00:00",
+        "current_period_end": "2027-01-13T00:00:00+00:00",
+        "grace_period_ends_at": null
+    },
+    "store_settings": {
+        "allow_negative_stock": true,
+        "require_pin_for_line_void": false,
+        "vat_registered": true,
+        "vat_rate": "12.00",
+        "payment_config": {"cash": {"enabled": true}},
+        "updated_at": "2026-12-13T00:00:00+00:00"
+    },
+    "receipt_settings": {
+        "receipt_tin": null,
+        "receipt_header_note": null
+    }
 }
 ```
 
@@ -150,7 +242,26 @@ Schema:
 ```json
 {
     "tenant": {},
-    "entitlements": {},
+    "entitlements": {
+        "plan": {
+            "id": 3,
+            "name": "Premium",
+            "slug": "premium",
+            "code": "cloud_premium"
+        },
+        "features": {},
+        "limits": {},
+        "available_modules": ["retail", "cafe", "restaurant"],
+        "enabled_modules": ["retail", "cafe"],
+        "archetype_modules": ["retail"]
+    },
+    "subscription": {
+        "status": "trialing",
+        "cancel_at_period_end": false,
+        "trial_ends_at": "2026-12-27T00:00:00+00:00",
+        "current_period_end": "2027-01-13T00:00:00+00:00",
+        "grace_period_ends_at": null
+    },
     "receipt_settings": {},
     "store_settings": {
         "allow_negative_stock": false,
@@ -180,7 +291,10 @@ Schema:
 
 Server-owned records must include stable integer or UUID identifiers. Local BLOB fields `store_logo_blob`, `gcash_qr_blob`, `maya_qr_blob`, and local printer/UI preferences are not replacement fields; bootstrap must preserve terminal-local values.
 
-Server bootstrap entitlement data must describe server plan availability but must never elevate local offline Pro entitlements. Pro remains valid only after the Flutter client verifies a signed `CAPOS1` license.
+The bootstrap response includes the latest authorized `stores` list so clients
+can replace their cached list after each successful refresh. SaaS entitlement
+data is authoritative in Cloud mode; Standalone mode alone uses signed
+`CAPOS1` licenses. Neither mode may overwrite the other's entitlement source.
 
 ### `PATCH /api/v1/mobile/store-settings`
 
@@ -219,9 +333,18 @@ Success returns the canonical `store_settings` object with its new
 }
 ```
 
-Cloud clients must not queue workspace settings while offline. Terminal-local
+Settings updates enforce subscription usability and return `422` with a
+`subscription` validation error when access is paused. Cloud clients must not
+queue workspace settings while offline. Terminal-local
 printer and POS appearance preferences remain local and are preserved by
 bootstrap hydration.
+
+`StoreSetting.vat_registered` and `vat_rate` are the authoritative mobile VAT
+values. Bootstrap derives `store_settings.tax_regime` from
+`vat_registered`, so changing VAT settings round-trips without falling back to
+the Store model's stale tax regime. Receipt settings use the canonical
+`receipt_tin` and `receipt_header_note` keys; clients must retain these when
+saving unrelated settings.
 
 ## 4. PIN and admin bridge
 

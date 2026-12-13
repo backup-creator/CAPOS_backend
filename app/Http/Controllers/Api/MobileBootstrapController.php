@@ -15,6 +15,7 @@ use App\Services\BusinessDayReadingService;
 use App\Services\EntitlementService;
 use App\Services\LoyaltyService;
 use App\Services\PosPinService;
+use App\Services\SaaS\PlanEntitlementService;
 use App\Services\StoreAccessService;
 use App\Services\StoreInventoryService;
 use App\Support\MobileApiPayload;
@@ -26,6 +27,7 @@ class MobileBootstrapController extends Controller
     public function show(
         Request $request,
         EntitlementService $entitlements,
+        PlanEntitlementService $plans,
         LoyaltyService $loyalty,
         PosPinService $pins,
         BusinessDayReadingService $readings,
@@ -40,12 +42,12 @@ class MobileBootstrapController extends Controller
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
         $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
         $stores = $storeAccess->storesFor($user)->orderBy('id')->get(['store_uuid', 'name']);
-        $identity = $payloads->identity($user, $tenant, $entitlements, $storeAccess);
+        $identity = $payloads->identity($user, $tenant, $entitlements, $plans, $storeAccess);
+        $vatRegistered = (bool) ($identity['store_settings']['vat_registered'] ?? false);
         $identity['store_settings'] = [
             ...$identity['store_settings'],
             'store_uuid' => $store?->store_uuid,
-            'tax_regime' => $store?->tax_regime
-                ?? ($identity['store_settings']['vat_registered'] ?? false ? 'VAT_REGISTERED' : 'NON_VAT'),
+            'tax_regime' => $vatRegistered ? 'VAT_REGISTERED' : 'NON_VAT',
         ];
         $availableModules = $identity['entitlements']['available_modules'];
         $hasLoyaltyEntitlement = in_array('loyalty', $availableModules, true);
@@ -96,6 +98,7 @@ class MobileBootstrapController extends Controller
         return response()->json([
             'tenant' => $identity['tenant'],
             'entitlements' => $identity['entitlements'],
+            'subscription' => $identity['subscription'],
             'store_settings' => $identity['store_settings'],
             'stores' => $stores,
             'receipt_settings' => $identity['receipt_settings'],

@@ -114,36 +114,42 @@ Route::prefix('v1/mobile')->group(function () {
             Route::get('/auth/me', [MobileAuthController::class, 'me'])->middleware('throttle:60,1');
             Route::get('/bootstrap', [MobileBootstrapController::class, 'show'])->middleware('throttle:30,1');
             Route::patch('/store-settings', [MobileStoreSettingsController::class, 'update'])
-                ->middleware('throttle:10,1');
+                ->middleware(['throttle:10,1', 'subscription.access']);
             Route::post('/admin-bridge-token', [MobileAdminBridgeController::class, 'issue'])
-                ->middleware('throttle:10,1');
+                ->middleware(['throttle:10,1', 'subscription.access']);
 
-            Route::post('/pin/verify', [PosPinController::class, 'verify'])->middleware('throttle:10,1');
+            Route::post('/pin/verify', [PosPinController::class, 'verify'])
+                ->middleware(['throttle:10,1', 'subscription.access']);
             Route::get('/business-day/current', [PosBusinessDayController::class, 'current'])->middleware('throttle:60,1');
-            Route::post('/business-day/start', [PosBusinessDayController::class, 'start'])->middleware('throttle:5,1');
-            Route::post('/business-day/reopen', [PosBusinessDayController::class, 'reopen'])->middleware('throttle:5,1');
+            Route::post('/business-day/start', [PosBusinessDayController::class, 'start'])
+                ->middleware(['throttle:5,1', 'subscription.access']);
+            Route::post('/business-day/reopen', [PosBusinessDayController::class, 'reopen'])
+                ->middleware(['throttle:5,1', 'subscription.access']);
             Route::get('/business-day/z-reading-preview', [PosBusinessDayController::class, 'zReadingPreview'])
                 ->middleware('throttle:30,1');
-            Route::post('/business-day/end', [PosBusinessDayController::class, 'end'])->middleware('throttle:5,1');
+            Route::post('/business-day/end', [PosBusinessDayController::class, 'end'])
+                ->middleware(['throttle:5,1', 'subscription.access']);
 
-            Route::post('/shifts/start', [PosShiftController::class, 'start'])->middleware('throttle:10,1');
+            Route::post('/shifts/start', [PosShiftController::class, 'start'])
+                ->middleware(['throttle:10,1', 'subscription.access']);
             Route::get('/shifts/current/x-reading', [PosBusinessDayController::class, 'xReading'])
                 ->middleware('throttle:30,1');
-            Route::post('/shifts/end', [MobilePosController::class, 'endShift'])->middleware('throttle:10,1');
+            Route::post('/shifts/end', [MobilePosController::class, 'endShift'])
+                ->middleware(['throttle:10,1', 'subscription.access']);
 
             Route::get('/loyalty/customers', [MobilePosController::class, 'loyaltyCustomers'])
                 ->middleware('throttle:60,1');
             Route::post('/loyalty/customers', [LoyaltySettingsController::class, 'storeCustomer'])
-                ->middleware('throttle:10,1');
+                ->middleware(['throttle:10,1', 'subscription.access']);
 
             Route::post('/sales/sync', [MobileSalesController::class, 'sync'])
                 ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
             Route::post('/refunds/sync', [MobileRefundController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day', 'subscription.access']);
             Route::post('/drawer/petty-cash/sync', [MobilePettyCashController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day', 'subscription.access']);
             Route::post('/loyalty/points/sync', [MobilePointsLoyaltyController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day', 'subscription.access']);
             Route::get('/sales/{sale}/receipt', [MobileSalesController::class, 'receipt'])
                 ->middleware('throttle:60,1');
         });

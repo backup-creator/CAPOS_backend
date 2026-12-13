@@ -15,6 +15,7 @@ use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
+use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\PosPinService;
 use App\Support\TenantContext;
@@ -45,11 +46,12 @@ class MobileApiTest extends TestCase
                 'user' => ['id', 'name', 'email', 'role'],
                 'tenant' => ['id', 'name', 'slug', 'store_archetype'],
                 'entitlements' => ['plan', 'available_modules', 'enabled_modules'],
+                'subscription' => ['status', 'cancel_at_period_end', 'trial_ends_at', 'current_period_end', 'grace_period_ends_at'],
                 'stores' => [['store_uuid', 'name']],
                 'receipt_settings' => ['store_name', 'receipt_footer_note', 'receipt_paper_width'],
             ]);
         $this->assertEqualsCanonicalizing(
-            ['token', 'user', 'stores', 'tenant', 'entitlements', 'store_settings', 'receipt_settings'],
+            ['token', 'user', 'stores', 'tenant', 'entitlements', 'subscription', 'store_settings', 'receipt_settings'],
             array_keys($first->json()),
         );
         $firstToken = $first->json('token');
@@ -135,6 +137,10 @@ class MobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('tenant.slug', 'standard-demo')
             ->assertJsonPath('tenant.store_archetype', 'restaurant')
+            ->assertJsonPath('entitlements.plan.slug', 'standard')
+            ->assertJsonPath('entitlements.plan.code', 'cloud_standard')
+            ->assertJsonPath('entitlements.features.cloud_hq_reports', true)
+            ->assertJsonPath('subscription.status', 'trialing')
             ->assertJsonPath('store_settings.allow_negative_stock', true)
             ->assertJsonPath('store_settings.require_pin_for_line_void', false)
             ->assertJsonPath('store_settings.vat_registered', false)
@@ -153,7 +159,7 @@ class MobileApiTest extends TestCase
                 'latest_z_reading',
             ]);
         $this->assertEqualsCanonicalizing([
-            'tenant', 'entitlements', 'store_settings', 'stores', 'receipt_settings',
+            'tenant', 'entitlements', 'subscription', 'store_settings', 'stores', 'receipt_settings',
             'categories', 'products', 'staff', 'loyalty_program', 'loyalty_customers',
             'business_day', 'current_shift', 'latest_z_reading', 'synced_at',
         ], array_keys($response->json()));
@@ -169,6 +175,15 @@ class MobileApiTest extends TestCase
             $admin->pos_pin_hash,
             $response->json('staff.0.offline_verifier.hash'),
         );
+
+        $premiumToken = $this->mobileToken('premium.admin@posdemo.test');
+        $this->withMobileToken($premiumToken)->getJson('/api/v1/mobile/bootstrap')
+            ->assertOk()
+            ->assertJsonPath('entitlements.plan.slug', 'premium')
+            ->assertJsonPath('entitlements.plan.code', 'cloud_premium')
+            ->assertJsonPath('entitlements.features.multi_branch', true)
+            ->assertJsonPath('entitlements.limits.max_stores', 3)
+            ->assertJsonPath('subscription.status', 'trialing');
 
         $this->withMobileToken($token)->postJson('/api/v1/mobile/loyalty/customers', [
             'name' => 'Mobile Member',
@@ -719,6 +734,110 @@ class MobileApiTest extends TestCase
         $this->assertSame('80mm', $freshSettings->receipt_paper_width);
         $this->assertNotSame($settings->updated_at?->toIso8601String(), $response->json('store_settings.updated_at'));
         $this->assertSame('cafe', Tenant::query()->findOrFail($owner->tenant_id)->store_mode);
+    }
+
+    public function test_single_workspace_setting_update_preserves_receipt_and_vat_values_in_bootstrap(): void
+    {
+        app(TenantContext::class)->set(null);
+        $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+        $tenantId = (int) $owner->tenant_id;
+        $store = Store::query()->where('tenant_id', $tenantId)->firstOrFail();
+        $settings = app(TenantContext::class)->run($tenantId, function (): StoreSetting {
+            $settings = StoreSetting::query()->firstOrFail();
+            $settings->forceFill([
+                'receipt_tin' => 'TIN-123456',
+                'receipt_header_note' => 'Thank you for shopping locally',
+                'vat_registered' => true,
+                'vat_rate' => 10.5,
+                'updated_at' => now()->subMinute(),
+            ])->saveQuietly();
+
+            return $settings->fresh();
+        });
+        $token = $this->mobileToken($owner->email);
+
+        $this->withMobileToken($token)->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'allow_negative_stock' => false,
+        ])->assertOk();
+
+        $this->withMobileToken($token)->getJson(
+            '/api/v1/mobile/bootstrap?store_uuid='.$store->store_uuid,
+        )->assertOk()
+            ->assertJsonPath('receipt_settings.receipt_tin', 'TIN-123456')
+            ->assertJsonPath('receipt_settings.receipt_header_note', 'Thank you for shopping locally')
+            ->assertJsonPath('store_settings.vat_registered', true)
+            ->assertJsonPath('store_settings.vat_rate', '10.50')
+            ->assertJsonPath('store_settings.tax_regime', 'VAT_REGISTERED');
+    }
+
+    public function test_expired_subscription_blocks_mobile_mutations_but_accepts_pending_sales_sync(): void
+    {
+        app(TenantContext::class)->set(null);
+        $cashier = User::withoutGlobalScopes()
+            ->where('email', 'premium.cashier@posdemo.test')
+            ->firstOrFail();
+        $tenantId = (int) $cashier->tenant_id;
+        [$store, $shift, $product] = app(TenantContext::class)->run($tenantId, function () use ($cashier): array {
+            $store = Store::query()->firstOrFail();
+            $shift = Shift::query()
+                ->where('cashier_id', $cashier->id)
+                ->where('status', 'open')
+                ->firstOrFail();
+            $shift->update(['uuid' => (string) Str::uuid()]);
+
+            return [$store, $shift, Product::query()->where('is_active', true)->firstOrFail()];
+        });
+        app(TenantContext::class)->run($tenantId, function () use ($tenantId): void {
+            TenantSubscription::query()->where('tenant_id', $tenantId)
+                ->update([
+                    'status' => 'past_due',
+                    'grace_period_ends_at' => now()->subDay(),
+                ]);
+        });
+        $token = $this->mobileToken('premium.admin@posdemo.test');
+
+        $settings = app(TenantContext::class)->run($tenantId, fn () => StoreSetting::query()->firstOrFail());
+        $this->withMobileToken($token)->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'allow_negative_stock' => false,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('subscription');
+
+        $amount = (float) $product->selling_price;
+        $saleId = 'offline-past-due-'.Str::uuid();
+        $this->withMobileToken($token)->postJson('/api/v1/mobile/sales/sync', [
+            'sale' => [
+                'client_sale_id' => $saleId,
+                'shift_uuid' => $shift->uuid,
+                'order_number' => 'OFFLINE-'.$saleId,
+                'subtotal' => $amount,
+                'discount_amount' => 0,
+                'grand_total' => $amount,
+                'sold_at' => now()->toIso8601String(),
+                'offline_queued' => true,
+                'sale_items' => [[
+                    'uuid' => (string) Str::uuid(),
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'quantity' => 1,
+                    'unit_cost' => $product->cost_price,
+                    'unit_price' => $amount,
+                    'line_total' => $amount,
+                ]],
+                'payments' => [[
+                    'uuid' => (string) Str::uuid(),
+                    'method' => 'cash',
+                    'amount' => $amount,
+                    'amount_tendered' => $amount,
+                    'change_amount' => 0,
+                    'paid_at' => now()->toIso8601String(),
+                ]],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('sales.0.client_sale_id', $saleId);
     }
 
     public function test_manager_can_update_only_the_allowed_pos_controls(): void
