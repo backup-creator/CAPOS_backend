@@ -8,30 +8,23 @@ import { Head, Link, useForm } from '@inertiajs/vue3';
 import { Coffee, LoaderCircle, Pill, Scale, Scissors, Store, Utensils } from 'lucide-vue-next';
 import { computed, watch, type Component } from 'vue';
 
-type LegacyPlan = { slug: string; available_modules: string[] };
 type Plan = {
     code: string;
     name: string;
     monthly_price_centavos: number;
     annual_price_centavos: number;
     trial_days: number;
+    limits: { modules: string[] };
 };
 type Preset = { label: string; description: string; icon: string; modules: string[] };
 const props = defineProps<{
-    plans: LegacyPlan[];
     saasPlans: Plan[];
-    selectedPlan: string;
     selectedPlanCode: string;
     selectedBusinessType: string;
     presets: Record<string, Preset>;
 }>();
 const icons: Record<string, Component> = { Store, Coffee, Utensils, Pill, Scissors, Scale };
 const presetEntries = Object.entries(props.presets);
-const legacySlugByPlanCode: Record<string, string> = {
-    starter_free: 'free',
-    cloud_standard: 'standard',
-    cloud_premium: 'premium',
-};
 const form = useForm({
     organization_name: '',
     store_name: '',
@@ -46,9 +39,7 @@ const form = useForm({
     terms_accepted: false,
     website: '',
 });
-const planSlug = computed(() => legacySlugByPlanCode[form.plan_code] ?? props.selectedPlan);
-const activeLegacyPlan = computed(() => props.plans.find((plan) => plan.slug === planSlug.value));
-const availableModules = computed(() => activeLegacyPlan.value?.available_modules ?? []);
+const availableModules = computed(() => props.saasPlans.find((plan) => plan.code === form.plan_code)?.limits.modules ?? []);
 const peso = (centavos: number) => new Intl.NumberFormat('en-PH', {
     style: 'currency',
     currency: 'PHP',
@@ -76,7 +67,7 @@ function submit() {
 </script>
 
 <template>
-    <AuthBase title="Start your workspace" description="Create an organization, add its first store, and choose a plan">
+    <AuthBase title="Start your workspace" description="Create an organization, add its first store, and choose a Cloud subscription">
         <Head title="Create your CA-POS workspace" />
 
         <form class="flex flex-col gap-6" @submit.prevent="submit">
@@ -126,6 +117,9 @@ function submit() {
                 </section>
                 <div class="grid gap-2">
                     <Label for="plan_code">Starting plan</Label>
+                    <p class="text-xs text-muted-foreground">
+                        These are Cloud workspace subscriptions. Standalone Offline Edition licensing is separate.
+                    </p>
                     <select id="plan_code" v-model="form.plan_code" required class="min-h-11 rounded-md border bg-background px-3">
                         <option v-for="plan in saasPlans" :key="plan.code" :value="plan.code">
                             {{ plan.name }} — {{ peso(plan.monthly_price_centavos) }}/month{{ plan.trial_days ? ` · ${plan.trial_days}-day free trial` : '' }}

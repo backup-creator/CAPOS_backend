@@ -35,48 +35,28 @@ class RegisteredUserController extends Controller
     public function create(Request $request): Response
     {
         $presets = StoreArchetypes::presets();
-        $plans = Plan::query()->where('is_active', true)->orderBy('monthly_price')->get([
-            'slug', 'name', 'monthly_price', 'annual_price', 'max_users', 'max_records_per_month',
-            'max_storage_mb', 'max_api_calls_per_day', 'reports_level',
-            'limits_json',
-        ]);
-        $plans->each(fn (Plan $plan) => $plan->setAttribute(
-            'available_modules',
-            StoreArchetypes::availableModulesForPlan($plan),
-        ));
         $saasPlans = collect(config('capos_plans', []))->map(
             fn (array $plan, string $code): array => ['code' => $code, ...$plan],
         )->values();
 
-        $requestedPlan = $request->query('plan', 'free');
-        $selectedPlan = is_string($requestedPlan)
-            ? $plans->firstWhere('slug', $requestedPlan)
-            : null;
-        $selectedPlan ??= $plans->first();
-
+        $requestedPlanCode = $request->query('plan_code');
+        $selectedPlanCode = is_string($requestedPlanCode) && $saasPlans->contains('code', $requestedPlanCode)
+            ? $requestedPlanCode
+            : 'starter_free';
         $requestedBusinessType = $request->query('business_type', 'retail');
         $selectedBusinessType = is_string($requestedBusinessType) && array_key_exists($requestedBusinessType, $presets)
             ? $requestedBusinessType
             : 'retail';
-        if ($selectedPlan && array_diff(
+        $availableModules = config("capos_plans.{$selectedPlanCode}.limits.modules", []);
+        if (array_diff(
             StoreArchetypes::modulesForPreset($selectedBusinessType),
-            $selectedPlan->available_modules,
+            $availableModules,
         )) {
             $selectedBusinessType = 'retail';
         }
-        $requestedPlanCode = $request->query('plan_code');
-        $selectedPlanCode = is_string($requestedPlanCode) && $saasPlans->contains('code', $requestedPlanCode)
-            ? $requestedPlanCode
-            : match ($selectedPlan?->slug) {
-                'premium' => 'cloud_premium',
-                'standard' => 'cloud_standard',
-                default => 'starter_free',
-            };
 
         return Inertia::render('auth/Register', [
-            'plans' => $plans,
             'saasPlans' => $saasPlans,
-            'selectedPlan' => $selectedPlan?->slug ?? 'free',
             'selectedPlanCode' => $selectedPlanCode,
             'selectedBusinessType' => $selectedBusinessType,
             'presets' => $presets,
@@ -97,18 +77,13 @@ class RegisteredUserController extends Controller
             'name' => ['nullable', 'string', 'max:255', 'required_without:owner_name'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
-            'plan_code' => ['nullable', 'required_without:plan', Rule::in(array_keys(config('capos_plans', [])))],
-            'plan' => ['nullable', 'required_without:plan_code', 'exists:plans,slug'],
+            'plan_code' => ['required', Rule::in(array_keys(config('capos_plans', [])))],
             'store_mode' => ['nullable', Rule::in(array_keys(StoreArchetypes::presets()))],
             'website' => ['nullable', 'max:0'],
             'terms_accepted' => ['required', 'accepted'],
         ]);
 
-        $planCode = $data['plan_code'] ?? match ($data['plan']) {
-            'premium' => 'cloud_premium',
-            'standard' => 'cloud_standard',
-            default => 'starter_free',
-        };
+        $planCode = $data['plan_code'];
         $planSlug = match ($planCode) {
             'cloud_premium' => 'premium',
             'cloud_standard' => 'standard',

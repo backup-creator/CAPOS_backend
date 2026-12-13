@@ -64,11 +64,11 @@ class PlanResource extends Resource
                 TextColumn::make('slug')->searchable(),
                 TextColumn::make('monthly_price')
                     ->label('Monthly')
-                    ->formatStateUsing(fn ($state): string => '₱ '.number_format((float) $state, 2))
+                    ->formatStateUsing(fn ($state, Plan $record): string => self::priceLabel($record, $state))
                     ->sortable(),
                 TextColumn::make('annual_price')
                     ->label('Annual')
-                    ->formatStateUsing(fn ($state): string => '₱ '.number_format((float) $state, 2))
+                    ->formatStateUsing(fn ($state, Plan $record): string => self::priceLabel($record, $state))
                     ->sortable(),
                 TextColumn::make('max_users')->label('Staff limit')->formatStateUsing(
                     fn ($state): string => $state === null ? 'Unlimited' : (string) $state,
@@ -107,5 +107,14 @@ class PlanResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->withoutGlobalScopes([TenantScope::class]);
+    }
+
+    private static function priceLabel(Plan $record, mixed $state): string
+    {
+        if (! in_array($record->slug, ['free', 'standard', 'premium'], true)) {
+            return 'Not a Cloud subscription';
+        }
+
+        return '₱ '.number_format((float) $state, 2);
     }
 }

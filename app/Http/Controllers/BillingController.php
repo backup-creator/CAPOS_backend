@@ -8,7 +8,6 @@ use App\Models\Subscription;
 use App\Services\EntitlementService;
 use App\Services\TenantAuditLogger;
 use App\Services\TenantWorkspaceService;
-use App\Support\StoreArchetypes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,24 +20,12 @@ class BillingController extends Controller
 {
     public function index(
         Request $request,
-        EntitlementService $entitlements,
         TenantWorkspaceService $workspaces,
     ): Response {
         $tenant = $workspaces->rootForUser($request->user());
-        $subscription = $entitlements->subscriptionFor($tenant);
-        $plans = Plan::query()->where('is_active', true)->orderBy('monthly_price')->get();
-        $plans->each(fn (Plan $plan) => $plan->setAttribute(
-            'available_modules',
-            StoreArchetypes::availableModulesForPlan($plan),
-        ));
 
         return Inertia::render('saas/Billing', [
             'tenant' => $tenant->only(['name', 'status']),
-            'subscription' => $subscription?->load('plan'),
-            'plans' => $plans,
-            'presets' => StoreArchetypes::presets(),
-            'usage' => $entitlements->usage($tenant),
-            'invoices' => Invoice::query()->latest()->limit(20)->get(),
             'sandboxEnabled' => config('capos.payment_mode') === 'sandbox_simulated',
         ]);
     }
@@ -50,12 +37,17 @@ class BillingController extends Controller
         TenantWorkspaceService $workspaces,
     ): RedirectResponse {
         $data = $request->validate([
-            'plan' => ['required', 'string', 'exists:plans,slug'],
+            'plan_code' => ['required', Rule::in(array_keys(config('capos_plans', [])))],
             'billing_cycle' => ['required', Rule::in(['monthly', 'annual'])],
             'simulate_result' => ['nullable', Rule::in(['success', 'failure'])],
         ]);
         $tenant = $workspaces->rootForUser($request->user());
-        $plan = Plan::query()->where('slug', $data['plan'])->where('is_active', true)->firstOrFail();
+        $planSlug = match ($data['plan_code']) {
+            'starter_free' => 'free',
+            'cloud_standard' => 'standard',
+            'cloud_premium' => 'premium',
+        };
+        $plan = Plan::query()->where('slug', $planSlug)->where('is_active', true)->firstOrFail();
         $entitlements->assertPlanCanServeCurrentUsage($tenant, $plan);
 
         $subscription = $entitlements->subscriptionFor($tenant);
@@ -96,7 +88,7 @@ class BillingController extends Controller
             $paymentFailed ? 'subscription.payment_simulated_failure' : 'subscription.plan_selected',
             $tenant->id,
             $request->user()->id,
-            ['plan' => $plan->slug, 'cycle' => $data['billing_cycle'], 'amount' => $amount],
+            ['plan_code' => $data['plan_code'], 'cycle' => $data['billing_cycle'], 'amount' => $amount],
             $request,
         );
 

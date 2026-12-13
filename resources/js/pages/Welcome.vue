@@ -4,11 +4,6 @@ import { Head, Link } from '@inertiajs/vue3';
 import { Coffee, Pill, Scale, Scissors, Store, Utensils } from 'lucide-vue-next';
 import { computed, ref, type Component } from 'vue';
 
-type LegacyPlan = {
-    slug: string;
-    name: string;
-    available_modules: string[];
-};
 type ConfiguredPlan = {
     code: string;
     name: string;
@@ -16,14 +11,14 @@ type ConfiguredPlan = {
     annual_price_centavos: number;
     store_addon_monthly_price_centavos?: number;
     trial_days: number;
-    limits: Record<string, number | null>;
+    limits: { modules: string[]; max_stores: number | null; [key: string]: number | string[] | null };
     features: Record<string, boolean>;
     sla_target: string | null;
     support_tier: string;
 };
 type Preset = { label: string; description: string; icon: string; modules: string[] };
 
-const props = defineProps<{ plans: LegacyPlan[]; saasPlans: ConfiguredPlan[]; presets: Record<string, Preset> }>();
+const props = defineProps<{ saasPlans: ConfiguredPlan[]; presets: Record<string, Preset> }>();
 
 const peso = (centavos: number) =>
     new Intl.NumberFormat('en-PH', {
@@ -58,7 +53,7 @@ const businessSurfaces: Record<string, string> = {
     weight_bulk: '#eaf3f0',
 };
 const archetypeCards = Object.entries(props.presets).map(([key, preset], index) => {
-    const plan = props.plans.find((candidate) => candidate.available_modules.includes(key));
+    const plan = props.saasPlans.find((candidate) => preset.modules.every((module) => candidate.limits.modules.includes(module)));
 
     return {
         key,
@@ -69,7 +64,7 @@ const archetypeCards = Object.entries(props.presets).map(([key, preset], index) 
         surface: businessSurfaces[key] ?? '#fffdf7',
         iconComponent: icons[preset.icon],
         planName: plan?.name,
-        href: plan ? `/register?plan=${encodeURIComponent(plan.slug)}&business_type=${encodeURIComponent(key)}` : null,
+        href: plan ? `/register?plan_code=${encodeURIComponent(plan.code)}&business_type=${encodeURIComponent(key)}` : null,
     };
 });
 const previews = [
@@ -371,11 +366,11 @@ function locationAllowance(plan: ConfiguredPlan): string {
                 <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                         <div class="max-w-2xl">
-                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Straightforward pricing</p>
+                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Cloud subscriptions</p>
                             <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
                         </div>
                         <p class="max-w-md text-sm leading-6 text-[#657365]">
-                            PHP pricing and clear limits. Payment references in this demo are not real charges.
+                            Cloud sync, web portal access, PHP pricing, and clear limits. Payment references in this demo are not real charges.
                         </p>
                     </div>
                     <div class="mt-9 grid gap-5 lg:grid-cols-3">
@@ -432,6 +427,35 @@ function locationAllowance(plan: ConfiguredPlan): string {
                         Prices and quotas come from the active CA-POS plan configuration. In this MVP, add-on checkout is simulated: each add-on lasts
                         one month, does not renew automatically, and no real payment is collected.
                     </p>
+                </div>
+            </section>
+
+            <section id="standalone" class="bg-[#fffdf7]">
+                <div class="mx-auto max-w-7xl px-5 py-14 sm:py-16">
+                    <div class="max-w-3xl">
+                        <p class="text-xs font-black uppercase tracking-[0.18em] text-[#4f7454]">Standalone Offline Edition</p>
+                        <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">A separate POS for device-only operations.</h2>
+                        <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            Standalone editions are offline app licensing options, not Cloud subscriptions. They do not include Cloud sync or the web portal.
+                        </p>
+                    </div>
+                    <div class="mt-7 grid gap-5 md:grid-cols-2">
+                        <article class="rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
+                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Free</p>
+                            <h3 class="mt-2 text-xl font-extrabold">Free Offline Download</h3>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                A single-device offline POS for local sales and receipts. No Cloud sync and no web portal.
+                            </p>
+                        </article>
+                        <article class="rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
+                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Pro</p>
+                            <h3 class="mt-2 text-xl font-extrabold">Offline License Key</h3>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                One-time CAPOS1 offline activation unlocks the full local backoffice on this device. This is a separate offline license,
+                                not a Cloud subscription or a zero-priced Cloud plan.
+                            </p>
+                        </article>
+                    </div>
                 </div>
             </section>
         </main>

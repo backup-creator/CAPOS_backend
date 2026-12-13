@@ -151,7 +151,7 @@ After migrations, run the curated demo data seeder with:
 php artisan db:seed --class="Database\\Seeders\\Mcs534DemoSeeder"
 ```
 
-It synchronizes plans and creates the Platform Admin plus the Starter Free, Cloud Standard, and Cloud Premium synthetic tenants. All demo emails use `@capos.example.test`; the Starter tenant has 14 active SKUs for the upgrade-limit demo. Set `DEMO_SEED_PASSWORD` in a local, untracked `.env` before seeding. Never run this seeder against a production tenant database.
+It synchronizes plans and creates the Platform Admin plus the Cloud Starter Free, Cloud Standard, and Cloud Premium synthetic tenants. All demo emails use `@capos.example.test`; the Cloud Starter tenant has 14 active SKUs for the upgrade-limit demo. Set `DEMO_SEED_PASSWORD` in a local, untracked `.env` before seeding. Never run this seeder against a production tenant database.
 
 ## Backups
 

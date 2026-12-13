@@ -2,7 +2,7 @@
 
 return [
     'starter_free' => [
-        'name' => 'Starter Free',
+        'name' => 'Cloud Starter Free',
         'monthly_price_centavos' => 0,
         'annual_price_centavos' => 0,
         'trial_days' => 0,

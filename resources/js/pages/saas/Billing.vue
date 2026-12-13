@@ -73,7 +73,7 @@ const deleteConfirmation = ref('');
 
 const subscription = computed(() => usageData.value?.subscription ?? null);
 const currentPlanCode = computed(() => usageData.value?.plan.code ?? 'starter_free');
-const currentPlanName = computed(() => usageData.value?.plan.name ?? 'Starter Free');
+const currentPlanName = computed(() => usageData.value?.plan.name ?? 'Cloud Starter Free');
 const activeStoreAddons = computed(() => {
     const included = usageData.value?.plan.limits.max_stores ?? 0;
     const available = usageData.value?.limits.max_stores ?? included;
@@ -322,7 +322,7 @@ onMounted(loadData);
             <header class="flex flex-wrap items-end justify-between gap-4">
                 <div>
                     <h1 class="text-2xl font-semibold">Billing &amp; Plan</h1>
-                    <p class="text-sm text-muted-foreground">{{ tenant.name }} · Test Mode — No Real Payment Processed</p>
+                    <p class="text-sm text-muted-foreground">{{ tenant.name }} · Cloud subscription · Test Mode — No Real Payment Processed</p>
                 </div>
                 <div class="flex flex-wrap gap-3 text-sm">
                     <Link href="/legal/terms" class="underline underline-offset-2">Terms</Link>
@@ -418,7 +418,7 @@ onMounted(loadData);
                 <section class="space-y-4 rounded-xl border bg-card p-5">
                     <div class="flex flex-wrap items-end justify-between gap-4">
                         <div>
-                            <h2 class="text-lg font-semibold">Choose a plan</h2>
+                            <h2 class="text-lg font-semibold">Choose a Cloud subscription</h2>
                             <p class="text-sm text-muted-foreground">
                                 Upgrades are fulfilled through the signed sandbox webhook flow. No card details are requested.
                             </p>

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Plan;
 use App\Support\StoreArchetypes;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
@@ -12,14 +11,7 @@ class MarketingController extends Controller
 {
     public function home(): Response
     {
-        $plans = Plan::query()->where('is_active', true)->orderBy('monthly_price')->get();
-        $plans->each(fn (Plan $plan) => $plan->setAttribute(
-            'available_modules',
-            StoreArchetypes::availableModulesForPlan($plan),
-        ));
-
         return Inertia::render('Welcome', [
-            'plans' => $plans,
             'saasPlans' => $this->configuredPlans(),
             'presets' => StoreArchetypes::presets(),
         ]);

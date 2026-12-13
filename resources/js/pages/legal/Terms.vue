@@ -54,10 +54,10 @@ function label(key: string): string {
             </header>
 
             <section class="space-y-4">
-                <h2 class="text-xl font-semibold">Configured plans and limits</h2>
+                <h2 class="text-xl font-semibold">Cloud subscription plans and limits</h2>
                 <p class="text-sm leading-6 text-muted-foreground">
-                    Plan prices, usage limits, features, service levels, and trial durations below are loaded from the active CA-POS plan
-                    configuration.
+                    Cloud subscription prices, usage limits, features, service levels, and trial durations below are loaded from the active CA-POS
+                    plan configuration. Standalone Offline Edition licenses are separate and do not include Cloud sync or the web portal.
                 </p>
                 <div class="overflow-x-auto rounded-xl border">
                     <table class="w-full min-w-[600px] text-left text-sm">

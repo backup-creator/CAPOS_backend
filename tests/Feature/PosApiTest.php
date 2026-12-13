@@ -774,24 +774,26 @@ class PosApiTest extends TestCase
     public function test_registration_applies_a_preset_and_rejects_modules_outside_the_selected_plan(): void
     {
         $this->from('/register')->post('/register', [
+            'organization_name' => 'Restricted Service Shop',
             'store_name' => 'Restricted Service Shop',
             'name' => 'Test Owner',
             'email' => 'restricted-service@example.test',
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
-            'plan' => 'free',
+            'plan_code' => 'starter_free',
             'store_mode' => 'service',
             'terms_accepted' => 'yes',
             'website' => '',
         ])->assertSessionHasErrors('store_mode');
 
         $this->post('/register', [
+            'organization_name' => 'New Eatery',
             'store_name' => 'New Eatery',
             'name' => 'Eatery Owner',
             'email' => 'eatery-owner@example.test',
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
-            'plan' => 'standard',
+            'plan_code' => 'cloud_standard',
             'store_mode' => 'restaurant',
             'terms_accepted' => 'yes',
             'website' => '',

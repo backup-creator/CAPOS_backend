@@ -129,7 +129,7 @@ class SaasTenantTest extends TestCase
         app(TenantContext::class)->set((int) $tenant->id);
 
         $this->actingAs($admin)->post('/billing/plan', [
-            'plan' => 'standard',
+            'plan_code' => 'cloud_standard',
             'billing_cycle' => 'monthly',
             'simulate_result' => 'failure',
         ])->assertRedirect()->assertSessionHas(
@@ -169,12 +169,13 @@ class SaasTenantTest extends TestCase
     public function test_signup_creates_an_isolated_workspace_and_trial_subscription(): void
     {
         $this->post('/register', [
+            'organization_name' => 'New Cafe Workspace',
             'store_name' => 'New Cafe Workspace',
             'name' => 'Store Admin',
             'email' => 'signup@example.test',
             'password' => 'StrongPassword123!',
             'password_confirmation' => 'StrongPassword123!',
-            'plan' => 'premium',
+            'plan_code' => 'cloud_premium',
             'terms_accepted' => 'yes',
             'website' => '',
         ])->assertRedirect('/dashboard');
@@ -188,6 +189,55 @@ class SaasTenantTest extends TestCase
             'status' => 'trialing',
         ]);
         $this->assertDatabaseHas('store_settings', ['tenant_id' => $tenant->id, 'store_name' => 'New Cafe Workspace']);
+    }
+
+    public function test_cloud_catalog_registration_and_billing_reject_non_cloud_plan_codes(): void
+    {
+        $catalog = $this->getJson('/api/v1/plans')->assertOk();
+        $this->assertSame(
+            ['starter_free', 'cloud_standard', 'cloud_premium'],
+            array_column($catalog->json('plans'), 'code'),
+        );
+        $catalog->assertJsonPath('plans.0.name', 'Cloud Starter Free');
+
+        $this->post('/register', [
+            'organization_name' => 'Standalone Signup Attempt',
+            'store_name' => 'Standalone Shop',
+            'owner_name' => 'Standalone Owner',
+            'email' => 'standalone-signup@example.test',
+            'password' => 'StrongPassword123!',
+            'password_confirmation' => 'StrongPassword123!',
+            'plan_code' => 'standalone_pro',
+            'terms_accepted' => 'yes',
+            'website' => '',
+        ])->assertSessionHasErrors('plan_code');
+
+        $this->postJson('/api/v1/auth/register-tenant', [
+            'organization_name' => 'Standalone API Signup Attempt',
+            'store_name' => 'Standalone API Shop',
+            'owner_name' => 'Standalone API Owner',
+            'email' => 'standalone-api-signup@example.test',
+            'password' => 'StrongPassword123!',
+            'password_confirmation' => 'StrongPassword123!',
+            'plan_code' => 'standalone_pro',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('plan_code');
+
+        $tenantAdmin = User::withoutGlobalScopes()
+            ->where('email', 'standard.admin@posdemo.test')
+            ->firstOrFail();
+        $this->actingAs($tenantAdmin)->post('/billing/plan', [
+            'plan_code' => 'standalone_pro',
+            'billing_cycle' => 'monthly',
+        ])->assertSessionHasErrors('plan_code');
+
+        $this->actingAs($tenantAdmin, 'sanctum')
+            ->postJson('/api/v1/billing/checkout', [
+                'plan_code' => 'standalone_pro',
+                'billing_cycle' => 'monthly',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('plan_code');
     }
 
     public function test_workspace_export_contains_only_its_tenant_records(): void

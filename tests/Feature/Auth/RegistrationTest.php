@@ -14,31 +14,35 @@ test('public plan and registration data use the configured store archetypes', fu
         ->assertInertia(fn (Assert $page) => $page
             ->component('Welcome')
             ->has('presets', 6)
-            ->where('plans.0.available_modules', ['retail', 'cafe'])
-            ->where('plans.1.available_modules', ['retail', 'cafe', 'restaurant', 'weight_bulk', 'loyalty']));
+            ->where('saasPlans.0.code', 'starter_free')
+            ->where('saasPlans.0.name', 'Cloud Starter Free')
+            ->where('saasPlans.1.code', 'cloud_standard')
+            ->missing('plans'));
 
-    $this->get('/register?plan=premium&business_type=service')
+    $this->get('/register?plan_code=cloud_premium&business_type=service')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('auth/Register')
-            ->where('selectedPlan', 'premium')
+            ->where('selectedPlanCode', 'cloud_premium')
             ->where('selectedBusinessType', 'service'));
 
-    $this->get('/register?plan=free&business_type=service')
+    $this->get('/register?plan=standalone_pro&business_type=service')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('selectedPlan', 'free')
-            ->where('selectedBusinessType', 'retail'));
+            ->where('selectedPlanCode', 'starter_free')
+            ->where('selectedBusinessType', 'retail')
+            ->missing('plans'));
 });
 
 test('new users can register', function () {
     $response = $this->post('/register', [
+        'organization_name' => 'Test Store',
         'store_name' => 'Test Store',
         'name' => 'Test User',
         'email' => 'test@example.com',
         'password' => 'password',
         'password_confirmation' => 'password',
-        'plan' => 'standard',
+        'plan_code' => 'cloud_standard',
         'terms_accepted' => 'yes',
         'website' => '',
     ]);
