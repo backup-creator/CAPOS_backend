@@ -899,7 +899,11 @@ class PosAdminController extends Controller
         string $title,
     ): ?Response {
         $stores = $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']);
-        if ($request->query('store_uuid') !== null || $stores->count() <= 1) {
+        if (
+            $request->query('store_uuid') !== null
+            || $storeAccess->selectedStoreUuid($request->user()) !== null
+            || $stores->count() <= 1
+        ) {
             return null;
         }
 

@@ -141,6 +141,74 @@ it('requires an explicit store selection for multi-store mobile bootstrap', func
         ->assertJsonPath('store_settings.store_uuid', $store->store_uuid);
 });
 
+it('remembers the selected store across web pages and allows switching stores', function () {
+    $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+    $firstStore = Store::query()->where('tenant_id', $owner->tenant_id)->orderBy('id')->firstOrFail();
+    $secondStore = Store::create([
+        'tenant_id' => $owner->tenant_id,
+        'store_uuid' => (string) Str::uuid(),
+        'name' => 'Remembered Store Branch',
+        'tax_regime' => 'NON_VAT',
+    ]);
+
+    $this->actingAs($owner)
+        ->get('/dashboard?store_uuid='.$firstStore->store_uuid)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Dashboard')
+            ->where('selectedStoreUuid', $firstStore->store_uuid));
+
+    $this->get('/products')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('pos/Products')
+            ->where('selectedStoreUuid', $firstStore->store_uuid));
+
+    $this->get('/products?store_uuid='.$secondStore->store_uuid)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('pos/Products')
+            ->where('selectedStoreUuid', $secondStore->store_uuid));
+
+    $this->get('/dashboard')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Dashboard')
+            ->where('selectedStoreUuid', $secondStore->store_uuid));
+});
+
+it('clears a remembered store when it is no longer authorized', function () {
+    $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+    $tenantId = (int) $owner->tenant_id;
+    $secondStore = Store::create([
+        'tenant_id' => $tenantId,
+        'store_uuid' => (string) Str::uuid(),
+        'name' => 'Second Active Branch',
+        'tax_regime' => 'NON_VAT',
+    ]);
+    $revokedStore = Store::create([
+        'tenant_id' => $tenantId,
+        'store_uuid' => (string) Str::uuid(),
+        'name' => 'Removed Branch',
+        'tax_regime' => 'NON_VAT',
+    ]);
+
+    $this->actingAs($owner)
+        ->get('/products?store_uuid='.$revokedStore->store_uuid)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('pos/Products')
+            ->where('selectedStoreUuid', $revokedStore->store_uuid));
+
+    $revokedStore->delete();
+
+    $this->get('/products')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('pos/StoreSelection')
+            ->where('destination', '/products'));
+});
+
 it('rejects an unauthorized top-level store selection during mobile sales sync', function () {
     $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
     $authorizedStore = Store::query()->where('tenant_id', $owner->tenant_id)->firstOrFail();

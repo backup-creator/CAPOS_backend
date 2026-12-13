@@ -328,7 +328,7 @@ class PosBusinessDayController extends Controller
             'store_uuid' => ['sometimes', 'nullable', 'uuid'],
         ]);
         $stores = $storeAccess->storesFor($request->user())->orderBy('name')->get(['id', 'store_uuid', 'name']);
-        $storeUuid = $data['store_uuid'] ?? null;
+        $storeUuid = $data['store_uuid'] ?? $storeAccess->selectedStoreUuid($request->user());
         $store = $storeUuid === null && $stores->count() > 1
             ? null
             : $storeAccess->resolve($request->user(), $storeUuid);

@@ -31,14 +31,15 @@ class PosTerminalController extends Controller
         $settings = StoreSetting::query()->first();
         $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
         $stores = $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']);
-        if ($request->query('store_uuid') === null && $stores->count() > 1) {
+        $storeUuid = $request->query('store_uuid') ?? $storeAccess->selectedStoreUuid($request->user());
+        if ($storeUuid === null && $stores->count() > 1) {
             return Inertia::render('pos/StoreSelection', [
                 'stores' => $stores,
                 'destination' => '/pos/terminal',
                 'title' => 'Select a store for the POS terminal',
             ]);
         }
-        $store = $storeAccess->resolve($request->user(), $request->query('store_uuid'));
+        $store = $storeAccess->resolve($request->user(), $storeUuid);
         $products = Product::query()
             ->where('is_active', true)
             ->with([

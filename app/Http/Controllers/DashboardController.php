@@ -31,14 +31,15 @@ class DashboardController extends Controller
             'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $user->tenant_id)],
         ]);
         $stores = $storeAccess->storesFor($user)->orderBy('name')->get(['store_uuid', 'name']);
-        if (($filters['store_uuid'] ?? null) === null && $stores->count() > 1) {
+        $storeUuid = $filters['store_uuid'] ?? $storeAccess->selectedStoreUuid($user);
+        if ($storeUuid === null && $stores->count() > 1) {
             return Inertia::render('pos/StoreSelection', [
                 'stores' => $stores,
                 'destination' => '/dashboard',
                 'title' => 'Select a store for the dashboard',
             ]);
         }
-        $store = $storeAccess->resolve($user, $filters['store_uuid'] ?? null);
+        $store = $storeAccess->resolve($user, $storeUuid);
         $stockLevels = $inventory->stockLevelsFor($store);
         $settings = StoreSetting::query()->where('tenant_id', $tenant->id)->first();
         $enabledModules = $settings?->enabled_modules ?? [$settings?->store_mode ?? 'retail'];
