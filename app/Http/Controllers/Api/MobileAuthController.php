@@ -7,6 +7,7 @@ use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\EntitlementService;
+use App\Services\StoreAccessService;
 use App\Support\MobileApiPayload;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ class MobileAuthController extends Controller
         Request $request,
         EntitlementService $entitlements,
         MobileApiPayload $payloads,
+        StoreAccessService $storeAccess,
         TenantContext $tenantContext,
     ): JsonResponse {
         $data = $request->validate([
@@ -44,7 +46,10 @@ class MobileAuthController extends Controller
 
         $user->tokens()->where('name', $data['device_name'])->delete();
         $token = $user->createToken($data['device_name'])->plainTextToken;
-        $identity = $tenantContext->run((int) $tenant->id, fn (): array => $payloads->identity($user, $tenant, $entitlements));
+        $identity = $tenantContext->run(
+            (int) $tenant->id,
+            fn (): array => $payloads->identity($user, $tenant, $entitlements, $storeAccess),
+        );
 
         return response()->json(['token' => $token, ...$identity]);
     }
@@ -60,10 +65,16 @@ class MobileAuthController extends Controller
         Request $request,
         EntitlementService $entitlements,
         MobileApiPayload $payloads,
+        StoreAccessService $storeAccess,
+        TenantContext $tenantContext,
     ): JsonResponse {
         $user = $request->user();
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
+        $identity = $tenantContext->run(
+            (int) $tenant->id,
+            fn (): array => $payloads->identity($user, $tenant, $entitlements, $storeAccess),
+        );
 
-        return response()->json($payloads->identity($user, $tenant, $entitlements));
+        return response()->json($identity);
     }
 }

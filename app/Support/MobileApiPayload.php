@@ -2,15 +2,21 @@
 
 namespace App\Support;
 
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\EntitlementService;
+use App\Services\StoreAccessService;
 
 class MobileApiPayload
 {
-    public function identity(User $user, Tenant $tenant, EntitlementService $entitlements): array
-    {
+    public function identity(
+        User $user,
+        Tenant $tenant,
+        EntitlementService $entitlements,
+        StoreAccessService $storeAccess,
+    ): array {
         $settings = StoreSetting::query()->first();
         $availableModules = $entitlements->availableModules($tenant);
         $configuredModules = $settings?->enabled_modules
@@ -18,6 +24,14 @@ class MobileApiPayload
 
         return [
             'user' => $user->only(['id', 'name', 'email', 'role']),
+            'stores' => $storeAccess->storesFor($user)
+                ->orderBy('id')
+                ->get(['store_uuid', 'name'])
+                ->map(fn (Store $store): array => [
+                    'store_uuid' => $store->store_uuid,
+                    'name' => $store->name,
+                ])
+                ->all(),
             'tenant' => [
                 'id' => $tenant->id,
                 'uuid' => $tenant->uuid,

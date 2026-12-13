@@ -792,13 +792,16 @@ class PosAdminController extends Controller
             'clear_pos_pin' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
             'store_uuids' => [
-                Rule::requiredIf(
-                    ($managedUser === null || $managedUser->role !== $request->input('role'))
-                    && $request->input('role') !== 'tenant_admin',
-                ),
-                'sometimes',
-                'array',
-                'min:1',
+                ...($request->input('role') === 'tenant_admin'
+                    ? ['nullable', 'array']
+                    : [
+                        Rule::requiredIf(
+                            $managedUser === null || $managedUser->role !== $request->input('role'),
+                        ),
+                        'sometimes',
+                        'array',
+                        'min:1',
+                    ]),
             ],
             'store_uuids.*' => [
                 'required',

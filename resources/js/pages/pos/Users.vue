@@ -15,6 +15,13 @@ function edit(user: User) {
     form.defaults({ name: user.name, email: user.email, role: user.role, password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: user.is_active, commission_rate: Number(user.commission_rate), store_uuids: [...user.store_uuids] }).reset();
 }
 function submit() {
+    form.transform((data) => {
+        const payload = { ...data };
+        if (payload.role === 'tenant_admin') {
+            delete payload.store_uuids;
+        }
+        return payload;
+    });
     const options = { onSuccess: () => { form.reset(); editing.value = null; } };
     if (editing.value) {
         form.put(`/users/${editing.value}`, options);
@@ -23,7 +30,13 @@ function submit() {
     }
 }
 function toggle(user: User) {
-    router.put(`/users/${user.id}`, { name: user.name, email: user.email, role: user.role, is_active: !user.is_active, store_uuids: user.store_uuids });
+    router.put(`/users/${user.id}`, {
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        is_active: !user.is_active,
+        ...(user.role === 'tenant_admin' ? {} : { store_uuids: user.store_uuids }),
+    });
 }
 </script>
 
@@ -35,9 +48,9 @@ function toggle(user: User) {
             <section class="grid gap-6 xl:grid-cols-3">
                 <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="submit">
                     <h2 class="font-semibold">{{ editing ? 'Edit staff account' : 'Create staff account' }}</h2>
-                    <label class="grid gap-1 text-sm">Full name<input v-model="form.name" autocomplete="name" required class="rounded-md border bg-background px-3 py-2"></label>
-                    <label class="grid gap-1 text-sm">Email<input v-model="form.email" type="email" autocomplete="username" required class="rounded-md border bg-background px-3 py-2"></label>
-                    <label class="grid gap-1 text-sm">Role<select v-model="form.role" class="rounded-md border bg-background px-3 py-2"><option value="tenant_admin">Owner</option><option value="manager">Manager</option><option value="tenant_user">Staff</option></select></label>
+                    <label class="grid gap-1 text-sm">Full name<input v-model="form.name" autocomplete="name" required class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.name" class="text-xs text-destructive">{{ form.errors.name }}</span></label>
+                    <label class="grid gap-1 text-sm">Email<input v-model="form.email" type="email" autocomplete="username" required class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.email" class="text-xs text-destructive">{{ form.errors.email }}</span></label>
+                    <label class="grid gap-1 text-sm">Role<select v-model="form.role" class="rounded-md border bg-background px-3 py-2"><option value="tenant_admin">Owner</option><option value="manager">Manager</option><option value="tenant_user">Staff</option></select><span v-if="form.errors.role" class="text-xs text-destructive">{{ form.errors.role }}</span></label>
                     <fieldset v-if="form.role !== 'tenant_admin'" class="grid gap-2 text-sm">
                         <legend class="font-medium">Branch access</legend>
                         <label v-for="store in stores" :key="store.store_uuid" class="flex items-center gap-2">
@@ -48,10 +61,10 @@ function toggle(user: User) {
                     </fieldset>
                     <p v-else class="text-xs text-muted-foreground">Owners can access all branches.</p>
                     <label v-if="hasService" class="grid gap-1 text-sm">Commission rate (%)<input v-model.number="form.commission_rate" type="number" min="0" max="100" step="0.01" class="rounded-md border bg-background px-3 py-2"><span class="text-xs text-muted-foreground">Snapshotted when a sale is synced.</span></label>
-                    <label class="grid gap-1 text-sm">{{ editing ? 'New password (optional)' : 'Password' }}<input v-model="form.password" type="password" :required="!editing" minlength="8" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"></label>
-                    <label class="grid gap-1 text-sm">Manager PIN for void approvals (optional)<input v-model="form.pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"></label>
+                    <label class="grid gap-1 text-sm">{{ editing ? 'New password (optional)' : 'Password' }}<input v-model="form.password" type="password" :required="!editing" minlength="8" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.password" class="text-xs text-destructive">{{ form.errors.password }}</span></label>
+                    <label class="grid gap-1 text-sm">Manager PIN for void approvals (optional)<input v-model="form.pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.pin" class="text-xs text-destructive">{{ form.errors.pin }}</span></label>
                     <label v-if="editing" class="flex items-center gap-2 text-sm"><input v-model="form.clear_pin" type="checkbox"> Clear existing PIN</label>
-                    <label class="grid gap-1 text-sm">POS PIN (4–6 digits)<input v-model="form.pos_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"></label>
+                    <label class="grid gap-1 text-sm">POS PIN (4–6 digits)<input v-model="form.pos_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.pos_pin" class="text-xs text-destructive">{{ form.errors.pos_pin }}</span></label>
                     <label v-if="editing" class="flex items-center gap-2 text-sm"><input v-model="form.clear_pos_pin" type="checkbox"> Clear existing POS PIN</label>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox"> Active account</label>
                     <div class="flex gap-2"><button class="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground" :disabled="form.processing">{{ editing ? 'Save changes' : 'Create user' }}</button><button v-if="editing" type="button" class="rounded-md border px-4 py-2 text-sm" @click="editing = null; form.reset()">Cancel</button></div>

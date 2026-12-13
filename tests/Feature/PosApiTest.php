@@ -108,6 +108,30 @@ class PosApiTest extends TestCase
         $this->withToken($token)->postJson('/api/pos/pin/verify', ['pin' => '0000'])->assertUnprocessable();
     }
 
+    public function test_tenant_admin_pos_pin_can_be_updated_with_an_empty_store_list(): void
+    {
+        $tenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        app(TenantContext::class)->set($tenantId);
+        $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+
+        $this->actingAs($admin)->from('/users')->put('/users/'.$admin->id, [
+            'name' => $admin->name,
+            'email' => $admin->email,
+            'role' => 'tenant_admin',
+            'password' => '',
+            'pin' => '',
+            'clear_pin' => false,
+            'pos_pin' => '8642',
+            'clear_pos_pin' => false,
+            'is_active' => true,
+            'commission_rate' => 0,
+            'store_uuids' => [],
+        ])->assertRedirect('/users')
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue(Hash::check('8642', $admin->fresh()->pos_pin_hash));
+    }
+
     public function test_pos_shifts_require_a_pin_and_online_sales_require_an_open_shift(): void
     {
         $tenant = Tenant::query()->where('slug', 'standard-demo')->firstOrFail();

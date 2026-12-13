@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
@@ -42,10 +43,11 @@ class MobileApiTest extends TestCase
                 'user' => ['id', 'name', 'email', 'role'],
                 'tenant' => ['id', 'name', 'slug', 'store_archetype'],
                 'entitlements' => ['plan', 'available_modules', 'enabled_modules'],
+                'stores' => [['store_uuid', 'name']],
                 'receipt_settings' => ['store_name', 'receipt_footer_note', 'receipt_paper_width'],
             ]);
         $this->assertEqualsCanonicalizing(
-            ['token', 'user', 'tenant', 'entitlements', 'store_settings', 'receipt_settings'],
+            ['token', 'user', 'stores', 'tenant', 'entitlements', 'store_settings', 'receipt_settings'],
             array_keys($first->json()),
         );
         $firstToken = $first->json('token');
@@ -72,6 +74,55 @@ class MobileApiTest extends TestCase
         ]);
         Auth::forgetGuards();
         $this->withMobileToken($second->json('token'))->getJson('/api/v1/mobile/auth/me')->assertUnauthorized();
+    }
+
+    public function test_mobile_login_and_me_return_all_authorized_stores_for_multi_store_users(): void
+    {
+        app(TenantContext::class)->set(null);
+        $tenantId = (int) Tenant::query()->where('slug', 'standard-demo')->value('id');
+        $firstStore = Store::create([
+            'tenant_id' => $tenantId,
+            'store_uuid' => (string) Str::uuid(),
+            'name' => 'Mobile Identity Branch A',
+            'tax_regime' => 'NON_VAT',
+        ]);
+        $secondStore = Store::create([
+            'tenant_id' => $tenantId,
+            'store_uuid' => (string) Str::uuid(),
+            'name' => 'Mobile Identity Branch B',
+            'tax_regime' => 'NON_VAT',
+        ]);
+        $user = app(TenantContext::class)->run($tenantId, function () use ($firstStore, $secondStore, $tenantId): User {
+            $user = User::create([
+                'name' => 'Multi-Store Mobile Staff',
+                'email' => 'multi-store-mobile@example.test',
+                'password' => 'DemoPass123!',
+                'role' => 'tenant_user',
+                'is_active' => true,
+            ]);
+            $user->stores()->attach([
+                $firstStore->id => ['tenant_id' => $tenantId],
+                $secondStore->id => ['tenant_id' => $tenantId],
+            ]);
+
+            return $user;
+        });
+        $expectedStores = [
+            ['store_uuid' => $firstStore->store_uuid, 'name' => $firstStore->name],
+            ['store_uuid' => $secondStore->store_uuid, 'name' => $secondStore->name],
+        ];
+
+        $login = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $user->email,
+            'password' => 'DemoPass123!',
+            'device_name' => 'multi-store-mobile',
+        ])->assertOk()
+            ->assertJsonPath('stores', $expectedStores);
+        $token = $login->json('token');
+
+        $this->withMobileToken($token)->getJson('/api/v1/mobile/auth/me')
+            ->assertOk()
+            ->assertJsonPath('stores', $expectedStores);
     }
 
     public function test_mobile_bootstrap_is_tenant_scoped_and_contains_safe_offline_and_loyalty_data(): void

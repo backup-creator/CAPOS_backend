@@ -40,7 +40,7 @@ class MobileBootstrapController extends Controller
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
         $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
         $stores = $storeAccess->storesFor($user)->orderBy('id')->get(['store_uuid', 'name']);
-        $identity = $payloads->identity($user, $tenant, $entitlements);
+        $identity = $payloads->identity($user, $tenant, $entitlements, $storeAccess);
         $identity['store_settings'] = [
             ...$identity['store_settings'],
             'store_uuid' => $store?->store_uuid,
