@@ -30,6 +30,22 @@ Laravel validation errors use the framework's
 quota, and partial-sync errors may also be endpoint-specific; clients must
 check the HTTP status and endpoint response.
 
+### V1 mobile event sync and connectivity
+
+Completed sales are the only mobile events supported by the V1 offline queue.
+The client persists sales locally and sends them to
+`POST /api/v1/mobile/sales/sync` when a connection is available. Refunds
+(`POST /api/v1/mobile/refunds/sync`), petty cash
+(`POST /api/v1/mobile/drawer/petty-cash/sync`), and points loyalty
+(`POST /api/v1/mobile/loyalty/points/sync`) are online-only in V1 and require
+an active internet connection when the operation is performed. V1 does not
+provide an offline queue or later replay guarantee for these event types.
+
+All sync routes require Sanctum authentication and validate each selected
+`store_uuid` against the authenticated user's authorized stores. Invalid
+request shapes return JSON validation errors; item-level rejections follow the
+endpoint-specific partial-sync response documented below.
+
 ## 2. Authentication
 
 ### `POST /api/v1/mobile/auth/login`

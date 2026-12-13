@@ -44,6 +44,10 @@ class MobileApiTest extends TestCase
                 'entitlements' => ['plan', 'available_modules', 'enabled_modules'],
                 'receipt_settings' => ['store_name', 'receipt_footer_note', 'receipt_paper_width'],
             ]);
+        $this->assertEqualsCanonicalizing(
+            ['token', 'user', 'tenant', 'entitlements', 'store_settings', 'receipt_settings'],
+            array_keys($first->json()),
+        );
         $firstToken = $first->json('token');
         $admin = User::withoutGlobalScopes()->where('email', $credentials['email'])->firstOrFail();
 
@@ -95,6 +99,11 @@ class MobileApiTest extends TestCase
                 'current_shift',
                 'latest_z_reading',
             ]);
+        $this->assertEqualsCanonicalizing([
+            'tenant', 'entitlements', 'store_settings', 'stores', 'receipt_settings',
+            'categories', 'products', 'staff', 'loyalty_program', 'loyalty_customers',
+            'business_day', 'current_shift', 'latest_z_reading', 'synced_at',
+        ], array_keys($response->json()));
 
         $staffNames = collect($response->json('staff'))->pluck('name');
         $this->assertNotContains('Demo Tyangge Owner', $staffNames);
@@ -529,6 +538,10 @@ class MobileApiTest extends TestCase
         $singleSale = $makeSale('mobile-sale-one');
         $first = $this->withMobileToken($token)->postJson('/api/v1/mobile/sales/sync', ['sale' => $singleSale])
             ->assertOk();
+        $this->assertEqualsCanonicalizing(
+            ['sales', 'errors', 'synced_uuids', 'summary', 'results'],
+            array_keys($first->json()),
+        );
         $this->assertSame([], $first->json('errors'), json_encode($first->json()));
         $first
             ->assertJsonPath('sales.0.client_sale_id', 'mobile-sale-one')

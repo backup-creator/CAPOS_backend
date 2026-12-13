@@ -12,6 +12,7 @@ use App\Services\SaaS\PlanEntitlementService;
 use App\Support\TenantContext;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
@@ -180,6 +181,57 @@ test('returns 402 when a starter tenant exceeds its daily API limit', function (
         ->assertJsonPath('error.current_usage', 251)
         ->assertJsonPath('error.limit_value', 250)
         ->assertJsonPath('error.recommended_plan', 'cloud_standard');
+});
+
+test('enforces configured daily API quotas on every mobile sync route for all plans', function () {
+    $plans = [
+        ['slug' => 'free-demo', 'code' => 'starter_free', 'email' => 'free.admin@posdemo.test', 'limit' => 250],
+        ['slug' => 'standard-demo', 'code' => 'cloud_standard', 'email' => 'standard.admin@posdemo.test', 'limit' => 2000],
+        ['slug' => 'premium-demo', 'code' => 'cloud_premium', 'email' => 'premium.admin@posdemo.test', 'limit' => 10000],
+    ];
+    $syncRequests = [
+        ['/api/v1/mobile/sales/sync', [], 'sales.0'],
+        ['/api/v1/mobile/refunds/sync', [], 'refunds'],
+        ['/api/v1/mobile/drawer/petty-cash/sync', [], 'movements'],
+        ['/api/v1/mobile/loyalty/points/sync', [], 'store_uuid'],
+    ];
+
+    foreach ($plans as $plan) {
+        $tenant = Tenant::query()->where('slug', $plan['slug'])->firstOrFail();
+        $admin = User::withoutGlobalScopes()->where('email', $plan['email'])->firstOrFail();
+        TenantSubscription::query()->where('tenant_id', $tenant->id)->firstOrFail()
+            ->update(['plan_code' => $plan['code'], 'status' => 'active']);
+
+        expect(config("capos_plans.{$plan['code']}.limits.api_calls_per_day"))->toBe($plan['limit']);
+
+        foreach ($syncRequests as [$uri, $payload, $validationField]) {
+            TenantApiUsageDaily::updateOrCreate(
+                ['tenant_id' => $tenant->id, 'usage_date' => today()->toDateString()],
+                ['request_count' => $plan['limit'] - 1],
+            );
+
+            Sanctum::actingAs($admin);
+            $this->postJson($uri, $payload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors($validationField);
+            $this->assertDatabaseHas('tenant_api_usage_daily', [
+                'tenant_id' => $tenant->id,
+                'usage_date' => today()->toDateString(),
+                'request_count' => $plan['limit'],
+            ]);
+
+            Sanctum::actingAs($admin);
+            $this->postJson($uri, $payload)
+                ->assertStatus(402)
+                ->assertJsonPath('error.current_usage', $plan['limit'] + 1)
+                ->assertJsonPath('error.limit_value', $plan['limit']);
+            $this->assertDatabaseHas('tenant_api_usage_daily', [
+                'tenant_id' => $tenant->id,
+                'usage_date' => today()->toDateString(),
+                'request_count' => $plan['limit'] + 1,
+            ]);
+        }
+    }
 });
 
 test('returns 403 for locked features and unlocks reports and CSV exports on cloud standard', function () {

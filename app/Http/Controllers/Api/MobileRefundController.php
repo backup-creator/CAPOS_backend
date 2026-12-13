@@ -28,7 +28,20 @@ class MobileRefundController extends Controller
             'refunds.*.authorized_by_user_id' => ['required', 'integer'],
             'refunds.*.authorized_by_role' => ['required', 'string', 'max:40'],
             'refunds.*.refund_items' => ['required', 'array', 'min:1'],
+            'refunds.*.refund_items.*' => ['required', 'array'],
+            'refunds.*.refund_items.*.sale_item_id' => ['required', 'string', 'max:191'],
+            'refunds.*.refund_items.*.product_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'refunds.*.refund_items.*.variant_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'refunds.*.refund_items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'refunds.*.refund_items.*.refund_amount_centavos' => ['required', 'integer', 'min:1'],
+            'refunds.*.refund_items.*.stock_disposition' => ['required', 'in:RESTOCK,DAMAGED'],
+            'refunds.*.refund_items.*.is_open_price' => ['sometimes', 'boolean'],
             'refunds.*.settlements' => ['required', 'array', 'min:1'],
+            'refunds.*.settlements.*' => ['required', 'array'],
+            'refunds.*.settlements.*.id' => ['required', 'string', 'max:191'],
+            'refunds.*.settlements.*.refund_method' => ['required', 'string', 'max:30'],
+            'refunds.*.settlements.*.amount_centavos' => ['required', 'integer', 'min:1'],
+            'refunds.*.settlements.*.settlement_state' => ['sometimes', 'in:PENDING,CONFIRMED'],
         ]);
 
         $results = [];

@@ -21,9 +21,16 @@ class MobilePointsLoyaltyController extends Controller
             'transactions' => ['required', 'array', 'min:1'],
             'transactions.*.event_key' => ['required', 'string', 'max:191'],
             'transactions.*.customer_id' => ['required', 'string', 'max:191'],
+            'transactions.*.customer_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'transactions.*.phone' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'transactions.*.sale_id' => ['sometimes', 'nullable', 'string', 'max:191'],
+            'transactions.*.refund_id' => ['sometimes', 'nullable', 'string', 'max:191'],
             'transactions.*.transaction_type' => ['required', 'in:EARN,REDEEM,VOID_REVERSAL,REFUND_CLAWBACK,MANUAL_ADJUST'],
             'transactions.*.points_delta' => ['required', 'integer', 'not_in:0'],
             'transactions.*.balance_after' => ['required', 'integer'],
+            'transactions.*.authorized_by_user_id' => ['sometimes', 'nullable', 'integer'],
+            'transactions.*.authorized_by_role' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'transactions.*.reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
 
         $store = $storeAccess->storesFor($request->user())
@@ -52,7 +59,14 @@ class MobilePointsLoyaltyController extends Controller
                         return ['event_key' => $existing->event_key, 'outcome' => 'ALREADY_SYNCED'];
                     }
 
-                    $customer = PointsCustomer::query()->firstOrCreate([
+                    $customer = PointsCustomer::query()->whereKey($transaction['customer_id'])->first();
+                    if ($customer && (int) $customer->store_id !== (int) $store->id) {
+                        throw ValidationException::withMessages([
+                            'customer_id' => ['The customer identifier is not available for the selected store.'],
+                        ]);
+                    }
+
+                    $customer ??= PointsCustomer::query()->firstOrCreate([
                         'id' => $transaction['customer_id'],
                         'store_id' => $store->id,
                         'store_uuid' => $store->store_uuid,
