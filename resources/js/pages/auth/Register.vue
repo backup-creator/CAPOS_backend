@@ -14,17 +14,29 @@ type Plan = {
     monthly_price_centavos: number;
     annual_price_centavos: number;
     trial_days: number;
-    limits: { modules: string[] };
+    limits?: { modules?: string[] };
 };
 type Preset = { label: string; description: string; icon: string; modules: string[] };
-const props = defineProps<{
-    saasPlans: Plan[];
-    selectedPlanCode: string;
-    selectedBusinessType: string;
-    presets: Record<string, Preset>;
-}>();
+const props = withDefaults(
+    defineProps<{
+        saasPlans?: Plan[] | null;
+        selectedPlanCode?: string | null;
+        selectedBusinessType?: string | null;
+        presets?: Record<string, Preset> | null;
+    }>(),
+    {
+        saasPlans: () => [],
+        selectedPlanCode: 'starter_free',
+        selectedBusinessType: 'retail',
+        presets: () => ({}),
+    },
+);
+const saasPlans = Array.isArray(props.saasPlans) ? props.saasPlans : [];
+const presets = props.presets && typeof props.presets === 'object' ? props.presets : {};
+const selectedPlanCode =
+    typeof props.selectedPlanCode === 'string' ? props.selectedPlanCode : 'starter_free';
 const icons: Record<string, Component> = { Store, Coffee, Utensils, Pill, Scissors, Scale };
-const presetEntries = Object.entries(props.presets);
+const presetEntries = Object.entries(presets);
 const form = useForm({
     organization_name: '',
     store_name: '',
@@ -32,14 +44,18 @@ const form = useForm({
     email: '',
     password: '',
     password_confirmation: '',
-    plan_code: props.saasPlans.some((plan) => plan.code === props.selectedPlanCode)
-        ? props.selectedPlanCode
+    plan_code: saasPlans.some((plan) => plan.code === selectedPlanCode)
+        ? selectedPlanCode
         : 'starter_free',
-    store_mode: props.selectedBusinessType,
+    store_mode: props.selectedBusinessType ?? 'retail',
     terms_accepted: false,
     website: '',
 });
-const availableModules = computed(() => props.saasPlans.find((plan) => plan.code === form.plan_code)?.limits.modules ?? []);
+const availableModules = computed(() => {
+    const modules = saasPlans.find((plan) => plan.code === form.plan_code)?.limits?.modules;
+
+    return Array.isArray(modules) ? modules : [];
+});
 const peso = (centavos: number) => new Intl.NumberFormat('en-PH', {
     style: 'currency',
     currency: 'PHP',
@@ -48,7 +64,9 @@ const peso = (centavos: number) => new Intl.NumberFormat('en-PH', {
 }).format(centavos / 100);
 
 function presetAvailable(mode: string) {
-    return (props.presets[mode]?.modules ?? [mode]).every((module) => availableModules.value.includes(module));
+    const modules = presets[mode]?.modules;
+
+    return (Array.isArray(modules) ? modules : [mode]).every((module) => availableModules.value.includes(module));
 }
 
 function choosePreset(mode: string) {

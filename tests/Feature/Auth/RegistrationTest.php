@@ -14,15 +14,19 @@ test('public plan and registration data use the configured store archetypes', fu
         ->assertInertia(fn (Assert $page) => $page
             ->component('Welcome')
             ->has('presets', 6)
+            ->has('saasPlans', 3)
             ->where('saasPlans.0.code', 'starter_free')
             ->where('saasPlans.0.name', 'Cloud Starter Free')
             ->where('saasPlans.1.code', 'cloud_standard')
+            ->where('saasPlans.2.code', 'cloud_premium')
             ->missing('plans'));
 
     $this->get('/register?plan_code=cloud_premium&business_type=service')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('auth/Register')
+            ->has('saasPlans', 3)
+            ->has('presets', 6)
             ->where('selectedPlanCode', 'cloud_premium')
             ->where('selectedBusinessType', 'service'));
 

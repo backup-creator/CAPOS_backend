@@ -155,6 +155,9 @@ async function loadData(): Promise<void> {
             requestJson<UsageResponse>('/api/v1/tenant/usage'),
             requestJson<{ invoices: Invoice[] }>('/api/v1/billing/invoices'),
         ]);
+        if (!Array.isArray(planResponse.plans) || !Array.isArray(invoiceResponse.invoices)) {
+            throw new Error('The Cloud plan or invoice catalog response is invalid.');
+        }
         plans.value = planResponse.plans;
         usageData.value = usageResponse;
         invoices.value = invoiceResponse.invoices;

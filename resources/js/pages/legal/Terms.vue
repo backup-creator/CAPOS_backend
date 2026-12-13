@@ -10,17 +10,20 @@ type Plan = {
     annual_price_centavos: number;
     store_addon_monthly_price_centavos?: number;
     trial_days: number;
-    limits: Record<string, number | null>;
-    features: Record<string, boolean>;
+    limits?: Record<string, number | null>;
+    features?: Record<string, boolean>;
     sla_target: string | null;
     support_tier: string;
 };
 
-const props = defineProps<{ plans: Plan[] }>();
-const trialDays = computed(() => Math.max(0, ...props.plans.map((plan) => plan.trial_days)));
-const featureKeys = computed(() => [...new Set(props.plans.flatMap((plan) => Object.keys(plan.features)))]);
+const props = withDefaults(defineProps<{ plans?: Plan[] | null }>(), {
+    plans: () => [],
+});
+const plans = Array.isArray(props.plans) ? props.plans : [];
+const trialDays = computed(() => Math.max(0, ...plans.map((plan) => plan.trial_days)));
+const featureKeys = computed(() => [...new Set(plans.flatMap((plan) => Object.keys(plan.features ?? {})))]);
 
-const peso = (centavos: number) =>
+const peso = (centavos: number = 0) =>
     new Intl.NumberFormat('en-PH', {
         style: 'currency',
         currency: 'PHP',
@@ -29,7 +32,7 @@ const peso = (centavos: number) =>
     }).format(centavos / 100);
 
 function limit(plan: Plan, key: string, suffix = ''): string {
-    const value = plan.limits[key];
+    const value = plan.limits?.[key];
     return value === null || value === undefined ? 'Unlimited' : `${value.toLocaleString()}${suffix}`;
 }
 
@@ -113,7 +116,7 @@ function label(key: string): string {
                             <tr v-for="feature in featureKeys" :key="feature">
                                 <th scope="row" class="p-3 font-medium">{{ label(feature) }}</th>
                                 <td v-for="plan in plans" :key="`${feature}-${plan.code}`" class="p-3">
-                                    {{ plan.features[feature] ? 'Included' : 'Not included' }}
+                                    {{ plan.features?.[feature] ? 'Included' : 'Not included' }}
                                 </td>
                             </tr>
                         </tbody>

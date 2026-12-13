@@ -11,14 +11,29 @@ type ConfiguredPlan = {
     annual_price_centavos: number;
     store_addon_monthly_price_centavos?: number;
     trial_days: number;
-    limits: { modules: string[]; max_stores: number | null; [key: string]: number | string[] | null };
-    features: Record<string, boolean>;
+    limits?: {
+        modules?: string[];
+        max_stores?: number | null;
+        [key: string]: number | string[] | null | undefined;
+    };
+    features?: Record<string, boolean>;
     sla_target: string | null;
     support_tier: string;
 };
 type Preset = { label: string; description: string; icon: string; modules: string[] };
 
-const props = defineProps<{ saasPlans: ConfiguredPlan[]; presets: Record<string, Preset> }>();
+const props = withDefaults(
+    defineProps<{
+        saasPlans?: ConfiguredPlan[] | null;
+        presets?: Record<string, Preset> | null;
+    }>(),
+    {
+        saasPlans: () => [],
+        presets: () => ({}),
+    },
+);
+const saasPlans = Array.isArray(props.saasPlans) ? props.saasPlans : [];
+const presets = props.presets && typeof props.presets === 'object' ? props.presets : {};
 
 const peso = (centavos: number) =>
     new Intl.NumberFormat('en-PH', {
@@ -52,8 +67,13 @@ const businessSurfaces: Record<string, string> = {
     service: '#f2ecf4',
     weight_bulk: '#eaf3f0',
 };
-const archetypeCards = Object.entries(props.presets).map(([key, preset], index) => {
-    const plan = props.saasPlans.find((candidate) => preset.modules.every((module) => candidate.limits.modules.includes(module)));
+const archetypeCards = Object.entries(presets).map(([key, preset], index) => {
+    const requiredModules = Array.isArray(preset?.modules) ? preset.modules : [];
+    const plan = saasPlans.find((candidate) => {
+        const modules = candidate?.limits?.modules;
+
+        return Array.isArray(modules) && requiredModules.every((module) => modules.includes(module));
+    });
 
     return {
         key,
@@ -119,9 +139,9 @@ const previews = [
 ];
 const selectedPreviewKey = ref('retail');
 const selectedPreview = computed(() => previews.find((preview) => preview.key === selectedPreviewKey.value) ?? previews[0]);
-const standardTrialDays = computed(() => props.saasPlans.find((plan) => plan.code === 'cloud_standard')?.trial_days ?? 0);
+const standardTrialDays = computed(() => saasPlans.find((plan) => plan.code === 'cloud_standard')?.trial_days ?? 0);
 const premiumIncludedLocations = computed(() => {
-    const included = props.saasPlans.find((plan) => plan.code === 'cloud_premium')?.limits.max_stores;
+    const included = saasPlans.find((plan) => plan.code === 'cloud_premium')?.limits?.max_stores;
 
     if (included === null || included === undefined) {
         return 'unlimited locations';
@@ -129,15 +149,15 @@ const premiumIncludedLocations = computed(() => {
 
     return `${included.toLocaleString()} ${included === 1 ? 'location' : 'locations'}`;
 });
-const premiumStoreAddonPrice = computed(() => props.saasPlans.find((plan) => plan.code === 'cloud_premium')?.store_addon_monthly_price_centavos ?? 0);
+const premiumStoreAddonPrice = computed(() => saasPlans.find((plan) => plan.code === 'cloud_premium')?.store_addon_monthly_price_centavos ?? 0);
 
 function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
-    const value = plan.limits[key];
+    const value = plan.limits?.[key];
     return value === null || value === undefined ? 'Unlimited' : `${value.toLocaleString()}${suffix}`;
 }
 
 function locationAllowance(plan: ConfiguredPlan): string {
-    const limit = plan.limits.max_stores;
+    const limit = plan.limits?.max_stores;
     if (limit === null || limit === undefined) {
         return 'Unlimited locations';
     }
@@ -402,7 +422,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                 <li class="border-current/10 border-b pb-2">{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
                                 <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
                                 <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
-                                <li v-for="(enabled, feature) in plan.features" :key="feature">
+                                <li v-for="(enabled, feature) in plan.features ?? {}" :key="feature">
                                     {{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}
                                 </li>
                             </ul>
