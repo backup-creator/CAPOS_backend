@@ -20,12 +20,14 @@
         @inertiaHead
     </head>
     <body class="font-sans antialiased">
-        <div
-            role="status"
-            style="box-sizing: border-box; width: 100%; padding: 10px 16px; border-bottom: 1px solid #f59e0b; background: #fef3c7; color: #78350f; text-align: center; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;"
-        >
-            Notice: Candera POS is not yet officially launched. This is a preview/demo site only — accounts and data entered here may be reset anytime.
-        </div>
+        @guest
+            <div
+                role="status"
+                style="box-sizing: border-box; width: 100%; padding: 10px 16px; border-bottom: 1px solid #f59e0b; background: #fef3c7; color: #78350f; text-align: center; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;"
+            >
+                Notice: Candera POS is not yet officially launched. This is a preview/demo site only — accounts and data entered here may be reset anytime.
+            </div>
+        @endguest
         @inertia
     </body>
 </html>
