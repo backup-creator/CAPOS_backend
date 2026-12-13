@@ -150,10 +150,31 @@ const premiumIncludedLocations = computed(() => {
     return `${included.toLocaleString()} ${included === 1 ? 'location' : 'locations'}`;
 });
 const premiumStoreAddonPrice = computed(() => saasPlans.find((plan) => plan.code === 'cloud_premium')?.store_addon_monthly_price_centavos ?? 0);
+const planBenefits: Record<string, string> = {
+    starter_free: 'Start with one Cloud workspace for everyday sales, inventory, and shift tracking.',
+    cloud_standard: 'Keep a growing store connected with Cloud reporting and practical team tools.',
+    cloud_premium: 'Coordinate multiple locations with shared Cloud visibility and advanced operations tools.',
+};
 
 function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
     const value = plan.limits?.[key];
     return value === null || value === undefined ? 'Unlimited' : `${value.toLocaleString()}${suffix}`;
+}
+
+function planBenefit(code: string): string {
+    return planBenefits[code] ?? 'Run your store with connected Cloud POS tools and clear plan limits.';
+}
+
+function includedFeatures(plan: ConfiguredPlan): string[] {
+    return Object.entries(plan.features ?? {})
+        .filter(([, enabled]) => enabled)
+        .map(([feature]) => feature.replaceAll('_', ' '));
+}
+
+function excludedFeatures(plan: ConfiguredPlan): string[] {
+    return Object.entries(plan.features ?? {})
+        .filter(([, enabled]) => !enabled)
+        .map(([feature]) => feature.replaceAll('_', ' '));
 }
 
 function locationAllowance(plan: ConfiguredPlan): string {
@@ -191,34 +212,45 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#f9c869]"
                         >
                             <span class="size-2 rounded-full bg-[#f9c869]"></span>
-                            Made for the everyday tindahan
+                            Cloud POS and Standalone Offline
                         </p>
                         <h1 class="mt-6 text-5xl font-black leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl">
                             Your store keeps moving.
                             <span class="mt-2 block text-[#f9c869]">Even when the signal doesn’t.</span>
                         </h1>
                         <p class="mt-6 max-w-lg text-base leading-7 text-white/75 sm:text-lg">
-                            Sales, stock, and shifts in one dependable POS—built for sari-sari stores, cafes, eateries, botikas, salons, and bulk
-                            shops.
+                            Choose Cloud for connected stores and web reporting, or Standalone for a single device that works without a Cloud account.
+                            Both are built for Philippine shops and everyday shifts.
                         </p>
-                        <div class="mt-8 flex flex-wrap gap-3">
-                            <Link
-                                href="/register?plan_code=cloud_standard"
-                                class="inline-flex min-h-12 items-center rounded-xl bg-[#f9c869] px-5 font-bold text-[#183324] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#ffd98c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                            >
-                                {{ standardTrialDays ? `Start ${standardTrialDays}-day trial` : 'Start a workspace' }}
-                            </Link>
-                            <a
-                                href="#business-types"
-                                class="inline-flex min-h-12 items-center rounded-xl border border-white/25 px-5 font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                            >
-                                Find your store type
-                            </a>
+                        <div class="mt-6 grid gap-3 sm:grid-cols-2">
+                            <article class="rounded-2xl border border-white/20 bg-white/[0.08] p-4">
+                                <p class="text-[11px] font-black uppercase tracking-[0.14em] text-[#f9c869]">Cloud POS · Online + Sync</p>
+                                <p class="mt-1 text-xs leading-5 text-white/75">
+                                    Multi-device sync, Cloud backup, web admin portal, and online dashboard.
+                                </p>
+                                <Link
+                                    href="/register"
+                                    class="mt-3 inline-flex min-h-10 items-center rounded-lg bg-[#f9c869] px-3 text-xs font-bold text-[#183324] transition hover:bg-[#ffd98c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                                >
+                                    Start Cloud Free
+                                </Link>
+                            </article>
+                            <article class="rounded-2xl border border-white/20 bg-white/[0.04] p-4">
+                                <p class="text-[11px] font-black uppercase tracking-[0.14em] text-white">Standalone Offline</p>
+                                <p class="mt-1 text-xs leading-5 text-white/70">
+                                    Single-device POS for offline-only use. No Cloud account required.
+                                </p>
+                                <a
+                                    href="#standalone"
+                                    class="mt-3 inline-flex min-h-10 items-center rounded-lg border border-white/30 px-3 text-xs font-bold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                                >
+                                    Explore Standalone Offline
+                                </a>
+                            </article>
                         </div>
-                        <div class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-white/65">
-                            <span>Offline-first selling</span>
-                            <span>Philippine peso pricing</span>
-                            <span>{{ standardTrialDays ? `${standardTrialDays}-day trial · no card required` : 'Plans for every store' }}</span>
+                        <div class="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-white/65">
+                            <span>Built for sari-sari stores, cafes, eateries, botikas, salons, and bulk shops</span>
+                            <span>{{ standardTrialDays ? `${standardTrialDays}-day Cloud Standard trial available` : 'Cloud plans for every store' }}</span>
                         </div>
                     </div>
 
@@ -303,12 +335,14 @@ function locationAllowance(plan: ConfiguredPlan): string {
                 </div>
             </section>
 
-            <section id="business-types" class="scroll-mt-8 bg-[#f7f2e8]">
+            <section id="features" tabindex="-1" aria-labelledby="features-heading" class="scroll-mt-20 bg-[#f7f2e8]">
                 <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
                     <div class="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
                         <div class="max-w-2xl">
-                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Not one-size-fits-all</p>
-                            <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Different counters. One calmer way to run them.</h2>
+                            <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Features for your workflow</p>
+                            <h2 id="features-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
+                                Different counters. One calmer way to run them.
+                            </h2>
                         </div>
                         <p class="max-w-md text-sm leading-6 text-[#657365]">
                             Choose the workflow that fits your business. Plan availability is clear before you sign up.
@@ -346,11 +380,13 @@ function locationAllowance(plan: ConfiguredPlan): string {
                 </div>
             </section>
 
-            <section class="bg-[#153c2c] text-[#fffdf6]">
+            <section id="how-it-works" tabindex="-1" aria-labelledby="how-it-works-heading" class="scroll-mt-20 bg-[#153c2c] text-[#fffdf6]">
                 <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
                     <div class="max-w-2xl">
                         <p class="text-xs font-black uppercase tracking-[0.18em] text-[#f9c869]">From first sale to shift close</p>
-                        <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">The everyday work, without the extra scramble.</h2>
+                        <h2 id="how-it-works-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
+                            The everyday work, without the extra scramble.
+                        </h2>
                     </div>
                     <div class="mt-9 grid gap-4 lg:grid-cols-4">
                         <article class="rounded-3xl border border-white/15 bg-white/[0.06] p-6 lg:col-span-2">
@@ -382,15 +418,15 @@ function locationAllowance(plan: ConfiguredPlan): string {
                 </div>
             </section>
 
-            <section id="plans" class="scroll-mt-8 bg-[#f7f2e8]">
+            <section id="plans" tabindex="-1" aria-labelledby="plans-heading" class="scroll-mt-20 bg-[#f7f2e8]">
                 <div class="mx-auto max-w-7xl px-5 py-16 sm:py-20">
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                         <div class="max-w-2xl">
                             <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Cloud subscriptions</p>
-                            <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
+                            <h2 id="plans-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
                         </div>
                         <p class="max-w-md text-sm leading-6 text-[#657365]">
-                            Cloud sync, web portal access, PHP pricing, and clear limits. Payment references in this demo are not real charges.
+                            Compare Cloud benefits first, then review each plan’s limits, trial, and billing details.
                         </p>
                     </div>
                     <div class="mt-9 grid gap-5 lg:grid-cols-3">
@@ -405,27 +441,43 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             "
                         >
                             <p class="text-lg font-extrabold">{{ plan.name }}</p>
-                            <p class="mt-4 text-3xl font-black tracking-tight">
-                                {{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-semibold opacity-70"> / month</span>
-                            </p>
-                            <p class="mt-1 text-sm opacity-70">
-                                {{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}
-                            </p>
-                            <ul class="mt-6 flex-1 space-y-3 text-sm">
-                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'max_users') }} seats</li>
-                                <li class="border-current/10 border-b pb-2">{{ locationAllowance(plan) }}</li>
-                                <li v-if="plan.store_addon_monthly_price_centavos" class="border-current/10 border-b pb-2">
-                                    Extra location: {{ peso(plan.store_addon_monthly_price_centavos) }} / month
-                                </li>
-                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'max_skus') }} active SKUs</li>
-                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
-                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
-                                <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
-                                <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
-                                <li v-for="(enabled, feature) in plan.features ?? {}" :key="feature">
-                                    {{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}
-                                </li>
-                            </ul>
+                            <p class="mt-2 text-sm leading-6 opacity-80">{{ planBenefit(plan.code) }}</p>
+                            <div class="mt-6 flex-1">
+                                <p class="text-xs font-black uppercase tracking-[0.12em] opacity-70">Included capabilities</p>
+                                <ul class="mt-3 space-y-2 text-sm">
+                                    <li v-for="feature in includedFeatures(plan)" :key="feature" class="flex items-start gap-2">
+                                        <span class="font-black text-[#f9c869]" aria-hidden="true">✓</span>
+                                        <span>{{ feature }}</span>
+                                    </li>
+                                    <li v-if="includedFeatures(plan).length === 0" class="text-sm opacity-75">
+                                        Cloud workspace for daily sales, stock, and shift tracking.
+                                    </li>
+                                </ul>
+
+                                <p class="mt-6 text-3xl font-black tracking-tight">
+                                    {{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-semibold opacity-70"> / month</span>
+                                </p>
+                                <p class="mt-1 text-sm opacity-70">
+                                    {{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}
+                                </p>
+
+                                <p class="mt-6 text-xs font-black uppercase tracking-[0.12em] opacity-70">Limits and billing</p>
+                                <ul class="mt-3 space-y-2 text-sm">
+                                    <li>{{ limit(plan, 'max_users') }} seats</li>
+                                    <li>{{ locationAllowance(plan) }}</li>
+                                    <li v-if="plan.store_addon_monthly_price_centavos">
+                                        Extra location: {{ peso(plan.store_addon_monthly_price_centavos) }} / month
+                                    </li>
+                                    <li>{{ limit(plan, 'max_skus') }} active SKUs</li>
+                                    <li>{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
+                                    <li>{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
+                                    <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
+                                    <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
+                                    <li v-for="feature in excludedFeatures(plan)" :key="feature" class="text-xs opacity-70">
+                                        {{ feature }} not included
+                                    </li>
+                                </ul>
+                            </div>
                             <Link
                                 :href="`/register?plan_code=${plan.code}`"
                                 class="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl px-4 text-center font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9c869]"
@@ -435,7 +487,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                         : 'border border-[#cfc7b8] hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white'
                                 "
                             >
-                                {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
+                                {{ plan.code === 'starter_free' ? 'Start Cloud Free' : plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
                             </Link>
                         </article>
                     </div>
@@ -444,17 +496,19 @@ function locationAllowance(plan: ConfiguredPlan): string {
                         Additional locations cost {{ peso(premiumStoreAddonPrice) }} each per month.
                     </p>
                     <p class="mt-7 text-xs leading-5 text-[#657365]">
-                        Prices and quotas come from the active CA-POS plan configuration. In this MVP, add-on checkout is simulated: each add-on lasts
-                        one month, does not renew automatically, and no real payment is collected.
+                        Prices and quotas come from the active CA-POS plan configuration. Billing checkout is simulated in this MVP; no real payment
+                        is collected.
                     </p>
                 </div>
             </section>
 
-            <section id="standalone" class="bg-[#fffdf7]">
+            <section id="standalone" tabindex="-1" aria-labelledby="standalone-heading" class="scroll-mt-20 bg-[#fffdf7]">
                 <div class="mx-auto max-w-7xl px-5 py-14 sm:py-16">
                     <div class="max-w-3xl">
                         <p class="text-xs font-black uppercase tracking-[0.18em] text-[#4f7454]">Standalone Offline Edition</p>
-                        <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">A separate POS for device-only operations.</h2>
+                        <h2 id="standalone-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
+                            A separate POS for device-only operations.
+                        </h2>
                         <p class="mt-3 text-sm leading-6 text-[#657365]">
                             Standalone editions are offline app licensing options, not Cloud subscriptions. They do not include Cloud sync or the web portal.
                         </p>
@@ -475,6 +529,49 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                 not a Cloud subscription or a zero-priced Cloud plan.
                             </p>
                         </article>
+                    </div>
+                </div>
+            </section>
+
+            <section id="faq" tabindex="-1" aria-labelledby="faq-heading" class="scroll-mt-20 bg-[#f7f2e8]">
+                <div class="mx-auto max-w-4xl px-5 py-14 sm:py-16">
+                    <div class="max-w-2xl">
+                        <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Quick answers</p>
+                        <h2 id="faq-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Frequently asked questions</h2>
+                    </div>
+                    <div class="mt-7 divide-y divide-[#ded6c6] rounded-2xl border border-[#ded6c6] bg-[#fffdf7] px-5 sm:px-7">
+                        <details class="group py-5">
+                            <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
+                                Can I use the POS without internet?
+                            </summary>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                Cloud POS can queue supported sales on the device and sync when the connection returns. Standalone is offline-only on one device and has no Cloud sync.
+                            </p>
+                        </details>
+                        <details class="group py-5">
+                            <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
+                                What is the difference between Cloud Starter Free and Standalone Free?
+                            </summary>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                Cloud Starter Free is a Cloud workspace with plan limits. Standalone Free is a single-device offline download with no Cloud account, sync, or web portal.
+                            </p>
+                        </details>
+                        <details class="group py-5">
+                            <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
+                                How does Cloud sync work across Android, Windows, and the web dashboard?
+                            </summary>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                Cloud mode connects supported Android and Windows POS devices to the same workspace. Synced data is available through the web Admin Portal, including online dashboards and reports.
+                            </p>
+                        </details>
+                        <details class="group py-5">
+                            <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
+                                How do Standalone Pro offline licenses (CAPOS1) differ from Cloud subscriptions?
+                            </summary>
+                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                                A CAPOS1 key activates Standalone Pro features locally on a device. It is not a Cloud subscription and does not provide Cloud sync or a web portal.
+                            </p>
+                        </details>
                     </div>
                 </div>
             </section>
