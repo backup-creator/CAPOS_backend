@@ -11,7 +11,7 @@ interface NavItem {
 }
 
 defineProps<{
-    items: NavItem[];
+    sections: Array<{ title: string; items: NavItem[] }>;
 }>();
 
 const page = usePage<SharedData>();
@@ -25,10 +25,12 @@ function isActive(url: string): boolean {
 </script>
 
 <template>
-    <SidebarGroup class="px-0 py-0">
-        <SidebarGroupLabel class="px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/55">Workspace</SidebarGroupLabel>
+    <SidebarGroup v-for="section in sections" :key="section.title" class="px-0 py-1">
+        <SidebarGroupLabel class="px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/55">
+            {{ section.title }}
+        </SidebarGroupLabel>
         <SidebarMenu>
-            <SidebarMenuItem v-for="item in items" :key="item.title">
+            <SidebarMenuItem v-for="item in section.items" :key="item.title">
                 <SidebarMenuButton
                     as-child
                     :is-active="isActive(item.url)"

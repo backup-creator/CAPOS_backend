@@ -6,46 +6,80 @@ import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Archive, Award, ClipboardList, CreditCard, LayoutGrid, Package, PauseCircle, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound, Building2 } from 'lucide-vue-next';
+import { Archive, Award, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound, Building2 } from 'lucide-vue-next';
 import type { LucideIcon } from 'lucide-vue-next';
 import AppLogo from './AppLogo.vue';
 
 const page = usePage<{ auth: { user: { role: string } } }>();
-const allNavItems: Array<NavItem & { icon: LucideIcon }> = [
-    {
-        title: 'Dashboard',
-        href: '/dashboard',
-        icon: LayoutGrid,
-    },
-    { title: 'Products & Catalog', href: '/products', icon: Package },
-    { title: 'Inventory', href: '/inventory', icon: Archive },
-    { title: 'Shifts', href: '/shifts', icon: ClipboardList },
-    { title: 'Sales Log', href: '/sales', icon: CreditCard },
+type SidebarSection = { title: string; items: Array<NavItem & { icon: LucideIcon }> };
+
+const businessItems: Array<NavItem & { icon: LucideIcon }> = [
     { title: 'Cafe Loyalty', href: '/loyalty', icon: Award },
     { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
-    { title: 'EOD Readings', href: '/eod-reports', icon: FileBarChart },
-    { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
-    { title: 'Store Settings', href: '/store-settings', icon: Settings },
-    { title: 'Users & Cashiers', href: '/users', icon: Users },
+    { title: 'Business Settings', href: '/store-settings', icon: Settings },
+    { title: 'Team & Access', href: '/users', icon: Users },
 ];
-
-const cashierNavItems: Array<NavItem & { icon: LucideIcon }> = [
-    { title: 'Held Orders', href: '/pos/terminal#held-orders', icon: PauseCircle },
-    { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
-    { title: 'Receipts', href: '/sales', icon: ReceiptText },
+const locationItems: Array<NavItem & { icon: LucideIcon }> = [
+    { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+    { title: 'Inventory', href: '/inventory', icon: Archive },
+    { title: 'Shifts', href: '/shifts', icon: ClipboardList },
+    { title: 'Sales & Receipts', href: '/sales', icon: ReceiptText },
+    { title: 'End-of-day Reports', href: '/eod-reports', icon: FileBarChart },
 ];
-const platformNavItems: Array<NavItem & { icon: LucideIcon }> = [
-    { title: 'Platform Console', href: '/platform/tenants', icon: Building2 },
-    { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
-];
-const mainNavItems = computed(() => {
+const mainNavSections = computed<SidebarSection[]>(() => {
     const role = page.props.auth.user.role;
-    const items = role === 'tenant_user'
-        ? cashierNavItems
-        : role === 'platform_admin'
-            ? platformNavItems
-            : allNavItems.filter((item) => item.href !== '/platform/licensing');
-    return items.map((item) => ({ title: item.title, url: item.href, icon: item.icon }));
+    if (role === 'tenant_user') {
+        return [{
+            title: 'My location',
+            items: [
+                { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
+                { title: 'Receipts', href: '/sales', icon: ReceiptText },
+            ],
+        }];
+    }
+
+    if (role === 'platform_admin') {
+        return [{
+            title: 'Platform',
+            items: [
+                { title: 'Platform Console', href: '/platform/tenants', icon: Building2 },
+                { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
+            ],
+        }];
+    }
+
+    if (role === 'manager') {
+        return [
+            {
+                title: 'Management',
+                items: [
+                    { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
+                    { title: 'POS Controls', href: '/store-settings', icon: Settings },
+                ],
+            },
+            {
+                title: 'Location operations',
+                items: [
+                    { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+                    { title: 'Shifts', href: '/shifts', icon: ClipboardList },
+                    { title: 'Sales & Receipts', href: '/sales', icon: ReceiptText },
+                    { title: 'End-of-day Reports', href: '/eod-reports', icon: FileBarChart },
+                ],
+            },
+        ];
+    }
+
+    return [
+        { title: 'Business-wide', items: businessItems },
+        {
+            title: 'Shared catalog · location stock',
+            items: [{ title: 'Products & Catalog', href: '/products', icon: Package }],
+        },
+        {
+            title: 'Location operations',
+            items: locationItems,
+        },
+    ];
 });
 const isTenantAdmin = computed(() => page.props.auth.user.role === 'tenant_admin');
 const footerNavItems: NavItem[] = [];
@@ -69,8 +103,11 @@ const footerNavItems: NavItem[] = [];
             </SidebarMenu>
         </SidebarHeader>
 
-        <SidebarContent class="gap-2 px-2 py-4">
-            <NavMain :items="mainNavItems" />
+        <SidebarContent class="gap-1 px-2 py-4">
+            <NavMain :sections="mainNavSections.map((section) => ({
+                title: section.title,
+                items: section.items.map((item) => ({ title: item.title, url: item.href, icon: item.icon })),
+            }))" />
         </SidebarContent>
 
         <SidebarFooter class="border-t border-sidebar-border/70 p-3">

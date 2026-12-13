@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
+use App\Services\StoreAccessService;
 use App\Services\TenantWorkspaceService;
 use App\Services\WorkspaceThemeService;
 use Illuminate\Foundation\Inspiring;
@@ -58,7 +59,7 @@ class HandleInertiaRequests extends Middleware
             }
 
             $workspaceResolved = true;
-            if (! ($user instanceof User)) {
+            if (! ($user instanceof User) || $user->role === 'platform_admin') {
                 return null;
             }
 
@@ -74,6 +75,41 @@ class HandleInertiaRequests extends Middleware
         };
         $saasStatus = null;
         $workspaces = [];
+        $locationContextResolved = false;
+        $locationContext = null;
+        $locationContextForRequest = function () use (
+            &$locationContextResolved,
+            &$locationContext,
+            $user,
+        ): array {
+            if ($locationContextResolved) {
+                return $locationContext ?? ['stores' => [], 'selectedStoreUuid' => null];
+            }
+
+            $locationContextResolved = true;
+            if (! ($user instanceof User)) {
+                $locationContext = ['stores' => [], 'selectedStoreUuid' => null];
+
+                return $locationContext;
+            }
+
+            $storeAccess = app(StoreAccessService::class);
+            $stores = $storeAccess->storesFor($user)->orderBy('name')->get(['store_uuid', 'name']);
+            $selectedStoreUuid = $storeAccess->selectedStoreUuid($user);
+            if ($selectedStoreUuid === null && $stores->count() === 1) {
+                $selectedStoreUuid = $stores->first()->store_uuid;
+            }
+
+            $locationContext = [
+                'stores' => $stores->map(fn ($store): array => [
+                    'store_uuid' => $store->store_uuid,
+                    'name' => $store->name,
+                ])->all(),
+                'selectedStoreUuid' => $selectedStoreUuid,
+            ];
+
+            return $locationContext;
+        };
         if ($user?->tenant_id) {
             $tenant = Tenant::withTrashed()->find($user->tenant_id);
             $account = $user->role === 'tenant_admin'
@@ -101,6 +137,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'workspaces' => $workspaces,
             'currentWorkspaceUuid' => fn () => $workspaceForRequest()?->uuid,
+            'activeStoreContext' => fn () => $locationContextForRequest(),
             'workspaceTheme' => fn () => ($workspace = $workspaceForRequest())
                 ? $workspaceThemes->themeFor($workspace)
                 : 'default',

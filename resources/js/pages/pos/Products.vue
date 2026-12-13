@@ -7,7 +7,6 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 type Category = { id: number; name: string; slug: string; sort_order: number; is_active: boolean; color: string };
 type Variant = { id: number; product_id?: number; name: string; sku?: string | null; barcode?: string | null; cost_price?: string; selling_price: string; is_active?: boolean };
 type Modifier = { id: number; name: string; additional_price: string; is_active: boolean; products?: Array<{ id: number }> };
-type StoreOption = { store_uuid: string; name: string };
 type ProductForm = {
     category_id: number | ''; name: string; sku: string; barcode: string; cost_price: number; selling_price: number;
     stock_qty: number; low_stock_threshold: number; unit_name: string; purchase_unit_name: string; units_per_purchase: number;
@@ -25,7 +24,7 @@ type Product = {
     category: Category | null; variants: Variant[]; modifiers: Modifier[];
 };
 
-const props = defineProps<{ products: Product[]; categories: Category[]; modifiers: Modifier[]; stores: StoreOption[]; selectedStoreUuid: string; storeMode: string; enabledModules: string[]; vatRegistered: boolean }>();
+const props = defineProps<{ products: Product[]; categories: Category[]; modifiers: Modifier[]; selectedStoreUuid: string; storeMode: string; enabledModules: string[]; vatRegistered: boolean }>();
 const defaultCategoryColor = '#64748b';
 function createCategoryFormDefaults(): CategoryForm {
     return { name: '', slug: '', sort_order: 0, is_active: true, color: defaultCategoryColor };
@@ -116,9 +115,6 @@ function submitProduct() {
     } else {
         productForm.transform((data) => data).post(`/products?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`, options);
     }
-}
-function selectStore(storeUuid: string) {
-    router.get('/products', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
 }
 function editProduct(product: Product) {
     clearSelectedImagePreview();
@@ -217,12 +213,10 @@ function focusProductForm() {
     <AppLayout :breadcrumbs="[{ title: 'Products', href: '/products' }]">
         <main class="space-y-6 p-4 md:p-6">
             <header class="flex flex-wrap items-end justify-between gap-3">
-                <div><h1 class="text-2xl font-semibold">Products & catalog</h1><p class="text-sm text-muted-foreground">Manage products for your {{ storeMode.replace('_', ' ') }} workspace. Stock shown is for the selected branch.</p></div>
-                <label v-if="stores.length > 1" class="grid gap-1 text-sm">Branch
-                    <select :value="selectedStoreUuid" class="min-h-11 rounded-md border bg-background px-3" @change="selectStore(($event.target as HTMLSelectElement).value)">
-                        <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
-                    </select>
-                </label>
+                <div>
+                    <h1 class="text-2xl font-semibold">Products &amp; catalog</h1>
+                    <p class="mt-1 text-sm text-muted-foreground">Manage the shared catalog for your {{ storeMode.replace('_', ' ') }} business. Stock figures reflect the active location.</p>
+                </div>
             </header>
             <UpgradePromptBanner :violation="upgradeViolation" />
 

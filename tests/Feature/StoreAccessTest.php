@@ -164,17 +164,39 @@ it('remembers the selected store across web pages and allows switching stores', 
             ->component('pos/Products')
             ->where('selectedStoreUuid', $firstStore->store_uuid));
 
-    $this->get('/products?store_uuid='.$secondStore->store_uuid)
+    $this->post('/active-store', [
+        'store_uuid' => $secondStore->store_uuid,
+        'return_to' => '/products',
+    ])->assertRedirect('/products');
+
+    $this->get('/products')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('pos/Products')
-            ->where('selectedStoreUuid', $secondStore->store_uuid));
+            ->where('selectedStoreUuid', $secondStore->store_uuid)
+            ->where('activeStoreContext.selectedStoreUuid', $secondStore->store_uuid));
 
     $this->get('/dashboard')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('Dashboard')
             ->where('selectedStoreUuid', $secondStore->store_uuid));
+});
+
+it('rejects switching to a store outside the active workspace', function () {
+    $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+    $foreignStore = Store::query()
+        ->where('tenant_id', '!=', $owner->tenant_id)
+        ->firstOrFail();
+
+    $this->actingAs($owner)
+        ->from('/dashboard')
+        ->post('/active-store', [
+            'store_uuid' => $foreignStore->store_uuid,
+            'return_to' => '/dashboard',
+        ])
+        ->assertRedirect('/dashboard')
+        ->assertSessionHasErrors('store_uuid');
 });
 
 it('clears a remembered store when it is no longer authorized', function () {

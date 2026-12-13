@@ -2,7 +2,7 @@
 import AppLayout from '@/layouts/AppLayout.vue';
 import CustomerReceipt from '@/components/CustomerReceipt.vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 type Sale = {
     id: number; uuid: string; order_number: string; daily_order_no: number | null;
@@ -26,7 +26,6 @@ type Sale = {
     inventory_restored: boolean | null; voided_on_prior_shift: boolean;
 };
 type StaffSummary = { staff_id: number; name: string; jobs: number; sales_total: number; commission_total: number };
-type StoreOption = { store_uuid: string; name: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
 type ReceiptSettings = {
     store_name: string; store_address: string | null; contact_number: string | null; store_mode: string;
@@ -37,7 +36,6 @@ type ReceiptSettings = {
 const props = defineProps<{
     sales: Page<Sale>;
     filters: { store_uuid?: string; from?: string; to?: string; status?: string };
-    stores: StoreOption[];
     selectedStoreUuid: string;
     reportsLevel: string;
     enabledModules: string[];
@@ -50,7 +48,7 @@ const page = usePage<{ auth: { user: { id: number; role: string } } }>();
 const from = ref(props.filters.from || '');
 const to = ref(props.filters.to || '');
 const status = ref(props.filters.status || '');
-const selectedStoreUuid = ref(props.selectedStoreUuid);
+const selectedStoreUuid = computed(() => props.selectedStoreUuid);
 const selected = ref<Sale | null>(null);
 const receiptSale = ref<Sale | null>(null);
 const receiptOpen = ref(false);
@@ -136,12 +134,7 @@ function voidSale() {
                 </div>
             </section>
             <section class="space-y-4 rounded-xl border bg-card p-5">
-                <form class="grid gap-3 sm:grid-cols-5" @submit.prevent="filterSales">
-                    <label class="grid gap-1 text-sm">Branch
-                        <select v-model="selectedStoreUuid" class="rounded-md border bg-background px-3 py-2">
-                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
-                        </select>
-                    </label>
+                <form class="grid gap-3 sm:grid-cols-4" @submit.prevent="filterSales">
                     <label class="grid gap-1 text-sm">From<input v-model="from" type="date" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">To<input v-model="to" type="date" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Status<select v-model="status" class="rounded-md border bg-background px-3 py-2"><option value="">All statuses</option><option value="completed">Completed</option><option value="voided">Voided</option></select></label>

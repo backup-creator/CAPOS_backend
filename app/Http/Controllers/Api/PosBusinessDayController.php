@@ -341,7 +341,6 @@ class PosBusinessDayController extends Controller
                     'path' => $request->url(),
                     'query' => $request->query(),
                 ]),
-                'stores' => $stores,
                 'selectedStoreUuid' => null,
             ]);
         }
@@ -376,7 +375,6 @@ class PosBusinessDayController extends Controller
                 'path' => $request->url(),
                 'query' => $request->query(),
             ]),
-            'stores' => $stores,
             'selectedStoreUuid' => $store->store_uuid,
         ]);
     }

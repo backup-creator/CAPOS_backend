@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, router } from '@inertiajs/vue3';
-
-type StoreOption = { store_uuid: string; name: string };
+import { Head } from '@inertiajs/vue3';
 type Reading = {
     id: number | string;
     business_date: string;
@@ -42,13 +40,8 @@ type Reading = {
 
 defineProps<{
     readings: { data: Reading[]; links: Array<{ url: string | null; label: string; active: boolean }> };
-    stores: StoreOption[];
     selectedStoreUuid: string | null;
 }>();
-
-function selectStore(storeUuid: string) {
-    router.get('/eod-reports', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
-}
 
 const money = (value: string | number) => `₱${Number(value).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
@@ -67,17 +60,6 @@ const printReport = () => window.print();
                     <p class="text-sm text-muted-foreground">Closed business days and their immutable Z-Reading snapshots.</p>
                 </div>
                 <div class="flex flex-wrap items-end gap-2">
-                    <label v-if="stores.length > 1" class="grid gap-1 text-sm">
-                        Store
-                        <select
-                            :value="selectedStoreUuid ?? ''"
-                            class="min-h-11 rounded-lg border border-border bg-card px-3"
-                            @change="selectStore(($event.target as HTMLSelectElement).value)"
-                        >
-                            <option value="" disabled>Select a store</option>
-                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
-                        </select>
-                    </label>
                     <a href="/reports" class="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium hover:bg-muted">Cloud HQ Reports</a>
                 </div>
             </header>
@@ -119,9 +101,9 @@ const printReport = () => window.print();
                 </nav>
             </section>
             <section v-else class="rounded-xl border border-dashed p-10 text-center">
-                <h2 class="font-semibold">{{ !selectedStoreUuid && stores.length > 1 ? 'Select a store' : 'No Z-Readings yet' }}</h2>
+                <h2 class="font-semibold">{{ !selectedStoreUuid ? 'Select an active location' : 'No Z-Readings yet' }}</h2>
                 <p class="mt-1 text-sm text-muted-foreground">
-                    {{ !selectedStoreUuid && stores.length > 1 ? 'Choose a store to view its closed business-day reports.' : 'Closed business-day reports will appear here.' }}
+                    {{ !selectedStoreUuid ? 'Choose a location from the selector above to view its closed business-day reports.' : 'Closed business-day reports will appear here.' }}
                 </p>
             </section>
         </main>

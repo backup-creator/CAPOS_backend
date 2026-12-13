@@ -6,10 +6,9 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
 type Product = { id: number; name: string; stock_qty: string | number; unit_name: string; purchase_unit_name: string | null; units_per_purchase: string };
-type StoreOption = { store_uuid: string; name: string };
 type Log = { id: number; product: Product | null; user: { name: string } | null; type: string; qty_change: string; qty_after: string; notes: string | null; batch_number: string | null; expiry_date: string | null; created_at: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
-const props = defineProps<{ products: Product[]; stores: StoreOption[]; selectedStoreUuid: string; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
+const props = defineProps<{ products: Product[]; selectedStoreUuid: string; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
 const upgradeViolation = ref<UpgradeViolation | null>(null);
 const hasExpiry = props.enabledModules.includes('specialty_expiry');
 const negativeStockProducts = computed(() => props.products.filter((product) => Number(product.stock_qty) < 0));
@@ -17,9 +16,6 @@ const receive = useForm({ product_id: '' as number | '', quantity: 1, purchase_u
 const adjust = useForm({ product_id: '' as number | '', type: 'adjustment', quantity: 1, direction: 'out', notes: '' });
 const filter = useForm({ product_id: props.filters.product_id || '', type: props.filters.type || '', from: props.filters.from || '', to: props.filters.to || '' });
 function applyFilters() { router.get('/inventory', { ...filter.data(), store_uuid: props.selectedStoreUuid }, { preserveState: true, replace: true }); }
-function selectStore(storeUuid: string) {
-    router.get('/inventory', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
-}
 function storePath(path: string): string {
     return `${path}?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`;
 }
@@ -115,13 +111,8 @@ async function downloadInventory() {
     <AppLayout :breadcrumbs="[{ title: 'Inventory', href: '/inventory' }]">
         <main class="space-y-6 p-4 md:p-6">
             <header class="flex flex-wrap items-end justify-between gap-3">
-                <div><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Receive stock, record adjustments, and review the audit trail.</p></div>
+                <div><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Manage stock and review the audit trail for the active location.</p></div>
                 <div class="flex flex-wrap items-end gap-2">
-                    <label v-if="stores.length > 1" class="grid gap-1 text-sm">Branch
-                        <select :value="selectedStoreUuid" class="min-h-11 rounded-md border bg-background px-3" @change="selectStore(($event.target as HTMLSelectElement).value)">
-                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
-                        </select>
-                    </label>
                     <button type="button" class="min-h-11 rounded-md border px-4 text-sm" @click="downloadInventory">Download Inventory CSV</button>
                     <button type="button" class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" @click="importOpen = true">Bulk Import CSV</button>
                 </div>

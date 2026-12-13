@@ -34,7 +34,6 @@ class PosTerminalController extends Controller
         $storeUuid = $request->query('store_uuid') ?? $storeAccess->selectedStoreUuid($request->user());
         if ($storeUuid === null && $stores->count() > 1) {
             return Inertia::render('pos/StoreSelection', [
-                'stores' => $stores,
                 'destination' => '/pos/terminal',
                 'title' => 'Select a store for the POS terminal',
             ]);

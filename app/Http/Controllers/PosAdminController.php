@@ -60,7 +60,6 @@ class PosAdminController extends Controller
             'products' => $products,
             'categories' => Category::orderBy('sort_order')->orderBy('name')->get(),
             'modifiers' => Modifier::with('products:id')->orderBy('name')->get(),
-            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
             'selectedStoreUuid' => $store->store_uuid,
             'storeMode' => $settings?->store_mode ?? 'retail',
             'enabledModules' => $settings?->enabled_modules ?? [$settings?->store_mode ?? 'retail'],
@@ -287,7 +286,6 @@ class PosAdminController extends Controller
 
         return Inertia::render('pos/Inventory', [
             'products' => $products,
-            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
             'selectedStoreUuid' => $store->store_uuid,
             'logs' => $query->paginate(30)->withQueryString(),
             'filters' => $filters,
@@ -404,7 +402,6 @@ class PosAdminController extends Controller
         return Inertia::render('pos/Shifts', [
             'shifts' => $shifts,
             'reportsLevel' => $reportsLevel,
-            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
             'selectedStoreUuid' => $store->store_uuid,
         ]);
     }
@@ -532,7 +529,6 @@ class PosAdminController extends Controller
                 'receipt_address', 'receipt_contact', 'receipt_tin', 'receipt_footer_note', 'receipt_footer',
                 'receipt_paper_width',
             ]),
-            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
             'selectedStoreUuid' => $store->store_uuid,
         ]);
     }
@@ -908,7 +904,6 @@ class PosAdminController extends Controller
         }
 
         return Inertia::render('pos/StoreSelection', [
-            'stores' => $stores,
             'destination' => $destination,
             'title' => $title,
         ]);

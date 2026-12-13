@@ -34,7 +34,6 @@ class DashboardController extends Controller
         $storeUuid = $filters['store_uuid'] ?? $storeAccess->selectedStoreUuid($user);
         if ($storeUuid === null && $stores->count() > 1) {
             return Inertia::render('pos/StoreSelection', [
-                'stores' => $stores,
                 'destination' => '/dashboard',
                 'title' => 'Select a store for the dashboard',
             ]);
@@ -148,7 +147,6 @@ class DashboardController extends Controller
             'canViewProfit' => $canViewProfit,
             'enabledModules' => $enabledModules,
             'expiringSoon' => $expiringSoon,
-            'stores' => $stores,
             'selectedStoreUuid' => $store->store_uuid,
         ]);
     }

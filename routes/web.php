@@ -15,6 +15,7 @@ use App\Http\Controllers\MobileAdminBridgeController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PosAdminController;
 use App\Http\Controllers\PosTerminalController;
+use App\Http\Controllers\StoreContextController;
 use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Services\EntitlementService;
@@ -61,6 +62,9 @@ Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function ()
     Route::delete('/account', [AccountPrivacyController::class, 'destroy'])
         ->middleware('throttle:5,60')->name('account.destroy');
 });
+
+Route::post('active-store', [StoreContextController::class, 'update'])
+    ->middleware(['auth', 'tenant.context'])->name('store-context.update');
 
 Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
