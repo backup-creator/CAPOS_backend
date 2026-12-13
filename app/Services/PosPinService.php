@@ -26,6 +26,22 @@ class PosPinService
         $user->forceFill($this->pinAttributesFor($pin))->save();
     }
 
+    public function isManagerPinAssignedToAnotherActiveUser(
+        string $pin,
+        int $tenantId,
+        ?int $userId = null,
+    ): bool {
+        return $this->isAssignedToAnotherActiveUser($pin, $tenantId, $userId, 'pin_hash');
+    }
+
+    public function isPosPinAssignedToAnotherActiveUser(
+        string $pin,
+        int $tenantId,
+        ?int $userId = null,
+    ): bool {
+        return $this->isAssignedToAnotherActiveUser($pin, $tenantId, $userId, 'pos_pin_hash');
+    }
+
     public function pinAttributesFor(string $pin): array
     {
         $salt = bin2hex(random_bytes(16));
@@ -93,5 +109,20 @@ class PosPinService
             'salt' => $user->pos_pin_salt,
             'hash' => $user->pos_pin_offline_hash,
         ];
+    }
+
+    private function isAssignedToAnotherActiveUser(
+        string $pin,
+        int $tenantId,
+        ?int $userId,
+        string $hashColumn,
+    ): bool {
+        return User::withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true)
+            ->whereNotNull($hashColumn)
+            ->when($userId !== null, fn ($query) => $query->where('id', '!=', $userId))
+            ->get([$hashColumn])
+            ->contains(fn (User $user): bool => Hash::check($pin, (string) $user->getAttribute($hashColumn)));
     }
 }

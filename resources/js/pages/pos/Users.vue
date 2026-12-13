@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
 type StoreOption = { id: number; store_uuid: string; name: string };
-type User = { id: number; name: string; email: string; role: string; is_active: boolean; commission_rate: string; created_at: string; store_uuids: string[]; store_names: string[] };
+type User = { id: number; name: string; email: string; role: string; is_active: boolean; has_pin: boolean; has_pos_pin: boolean; commission_rate: string; created_at: string; store_uuids: string[]; store_names: string[] };
 const props = defineProps<{ users: User[]; stores: StoreOption[]; enabledModules: string[] }>();
 const hasService = props.enabledModules.includes('service');
 const editing = ref<number | null>(null);
 
 const form = useForm<{ name: string; email: string; role: string; password: string; pin: string; clear_pin: boolean; pos_pin: string; clear_pos_pin: boolean; is_active: boolean; commission_rate: number; store_uuids: string[] }>({ name: '', email: '', role: 'tenant_user', password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: true, commission_rate: 0, store_uuids: [] });
+watch(() => form.role, (role) => {
+    if (role === 'tenant_user') {
+        form.pin = '';
+        form.clear_pin = false;
+        form.clearErrors('pin');
+    }
+});
 function edit(user: User) {
     editing.value = user.id;
     form.defaults({ name: user.name, email: user.email, role: user.role, password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: user.is_active, commission_rate: Number(user.commission_rate), store_uuids: [...user.store_uuids] }).reset();
@@ -62,8 +69,8 @@ function toggle(user: User) {
                     <p v-else class="text-xs text-muted-foreground">Owners can access all branches.</p>
                     <label v-if="hasService" class="grid gap-1 text-sm">Commission rate (%)<input v-model.number="form.commission_rate" type="number" min="0" max="100" step="0.01" class="rounded-md border bg-background px-3 py-2"><span class="text-xs text-muted-foreground">Snapshotted when a sale is synced.</span></label>
                     <label class="grid gap-1 text-sm">{{ editing ? 'New password (optional)' : 'Password' }}<input v-model="form.password" type="password" :required="!editing" minlength="8" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.password" class="text-xs text-destructive">{{ form.errors.password }}</span></label>
-                    <label class="grid gap-1 text-sm">Manager PIN for void approvals (optional)<input v-model="form.pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.pin" class="text-xs text-destructive">{{ form.errors.pin }}</span></label>
-                    <label v-if="editing" class="flex items-center gap-2 text-sm"><input v-model="form.clear_pin" type="checkbox"> Clear existing PIN</label>
+                    <label v-if="form.role !== 'tenant_user'" class="grid gap-1 text-sm">Manager PIN for void approvals (optional)<input v-model="form.pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.pin" class="text-xs text-destructive">{{ form.errors.pin }}</span></label>
+                    <label v-if="editing && form.role !== 'tenant_user'" class="flex items-center gap-2 text-sm"><input v-model="form.clear_pin" type="checkbox"> Clear existing PIN</label>
                     <label class="grid gap-1 text-sm">POS PIN (4–6 digits)<input v-model="form.pos_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"><span v-if="form.errors.pos_pin" class="text-xs text-destructive">{{ form.errors.pos_pin }}</span></label>
                     <label v-if="editing" class="flex items-center gap-2 text-sm"><input v-model="form.clear_pos_pin" type="checkbox"> Clear existing POS PIN</label>
                     <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox"> Active account</label>
@@ -75,14 +82,20 @@ function toggle(user: User) {
                     <h2 class="mb-4 font-semibold">Staff accounts ({{ users.length }})</h2>
                     <div class="overflow-x-auto">
                         <table class="w-full min-w-[600px] text-left text-sm">
-                            <thead class="border-b text-muted-foreground"><tr><th class="py-2">Name</th><th>Email</th><th>Role</th><th v-if="hasService">Commission</th><th>Status</th><th></th></tr></thead>
+                            <thead class="border-b text-muted-foreground"><tr><th class="py-2">Name</th><th>Email</th><th>Role</th><th v-if="hasService">Commission</th><th>PINs</th><th>Status</th><th></th></tr></thead>
                             <tbody class="divide-y">
                                 <tr v-for="user in users" :key="user.id">
                                     <td class="py-3 font-medium">{{ user.name }}</td><td>{{ user.email }}</td><td class="capitalize">{{ user.role }}</td><td v-if="hasService">{{ user.commission_rate }}%</td>
+                                    <td>
+                                        <div class="flex flex-wrap gap-1">
+                                            <span class="rounded-full px-2 py-1 text-xs" :class="user.has_pos_pin ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'">{{ user.has_pos_pin ? 'POS PIN set' : 'No POS PIN' }}</span>
+                                            <span v-if="user.role !== 'tenant_user'" class="rounded-full px-2 py-1 text-xs" :class="user.has_pin ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'">{{ user.has_pin ? 'Manager PIN set' : 'No Manager PIN' }}</span>
+                                        </div>
+                                    </td>
                                     <td><span class="rounded-full px-2 py-1 text-xs" :class="user.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'">{{ user.is_active ? 'Active' : 'Disabled' }}</span></td>
                                     <td class="space-x-3 whitespace-nowrap"><button class="underline" @click="edit(user)">Edit</button><button class="underline" @click="toggle(user)">{{ user.is_active ? 'Deactivate' : 'Activate' }}</button></td>
                                 </tr>
-                                <tr v-if="!users.length"><td :colspan="hasService ? 6 : 5" class="py-8 text-center text-muted-foreground">No staff accounts yet.</td></tr>
+                                <tr v-if="!users.length"><td :colspan="hasService ? 7 : 6" class="py-8 text-center text-muted-foreground">No staff accounts yet.</td></tr>
                             </tbody>
                         </table>
                     </div>

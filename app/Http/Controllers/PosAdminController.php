@@ -760,9 +760,14 @@ class PosAdminController extends Controller
         return Inertia::render('pos/Users', [
             'users' => User::with('stores:id,name,store_uuid')
                 ->orderBy('name')
-                ->get(['id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at'])
+                ->get([
+                    'id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at',
+                    'pin_hash', 'pos_pin_hash',
+                ])
                 ->map(fn (User $user): array => [
                     ...$user->only(['id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at']),
+                    'has_pin' => $user->pin_hash !== null,
+                    'has_pos_pin' => $user->pos_pin_hash !== null,
                     'store_uuids' => $user->stores->pluck('store_uuid')->values(),
                     'store_names' => $user->stores->pluck('name')->values(),
                 ]),
@@ -780,15 +785,24 @@ class PosAdminController extends Controller
     ): RedirectResponse {
         $this->authorizeManagement();
         $managedUser = $user === null ? null : User::query()->findOrFail((int) $user);
+        $isRegularStaff = $request->input('role') === 'tenant_user';
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,'.$managedUser?->id],
             'role' => ['required', 'in:tenant_admin,manager,tenant_user'],
             'password' => [$managedUser ? 'nullable' : 'required', 'string', 'min:8'],
-            'pin' => ['nullable', 'digits_between:4,6'],
+            'pin' => [
+                Rule::excludeIf($isRegularStaff),
+                'nullable',
+                'digits_between:4,6',
+            ],
             'pos_pin' => ['nullable', 'digits_between:4,6'],
             'commission_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'clear_pin' => ['sometimes', 'boolean'],
+            'clear_pin' => [
+                Rule::excludeIf($isRegularStaff),
+                'sometimes',
+                'boolean',
+            ],
             'clear_pos_pin' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
             'store_uuids' => [
@@ -810,6 +824,23 @@ class PosAdminController extends Controller
                 Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id),
             ],
         ]);
+        $pinErrors = [];
+        $tenantId = (int) $request->user()->tenant_id;
+
+        if ($data['role'] !== 'tenant_user' && ! empty($data['pin'])
+            && $posPins->isManagerPinAssignedToAnotherActiveUser($data['pin'], $tenantId, $managedUser?->id)) {
+            $pinErrors['pin'] = ['This Manager PIN is already assigned to another active user.'];
+        }
+
+        if (! empty($data['pos_pin'])
+            && $posPins->isPosPinAssignedToAnotherActiveUser($data['pos_pin'], $tenantId, $managedUser?->id)) {
+            $pinErrors['pos_pin'] = ['This POS PIN is already assigned to another active user.'];
+        }
+
+        if ($pinErrors !== []) {
+            throw ValidationException::withMessages($pinErrors);
+        }
+
         $attributes = [
             'name' => $data['name'],
             'email' => $data['email'],
@@ -820,7 +851,9 @@ class PosAdminController extends Controller
         if (! empty($data['password'])) {
             $attributes['password'] = Hash::make($data['password']);
         }
-        if (! empty($data['pin'])) {
+        if ($data['role'] === 'tenant_user') {
+            $attributes['pin_hash'] = null;
+        } elseif (! empty($data['pin'])) {
             $attributes['pin_hash'] = Hash::make($data['pin']);
         } elseif ($request->boolean('clear_pin')) {
             $attributes['pin_hash'] = null;

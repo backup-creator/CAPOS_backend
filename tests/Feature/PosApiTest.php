@@ -132,6 +132,137 @@ class PosApiTest extends TestCase
         $this->assertTrue(Hash::check('8642', $admin->fresh()->pos_pin_hash));
     }
 
+    public function test_users_page_exposes_pin_status_without_exposing_hashes(): void
+    {
+        $tenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        app(TenantContext::class)->set($tenantId);
+        $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+        $manager = User::create([
+            'name' => 'PIN Status Manager',
+            'email' => 'pin-status-manager@example.test',
+            'password' => 'DemoPass123!',
+            'role' => 'manager',
+            'pin_hash' => Hash::make('726419'),
+            'pos_pin_hash' => Hash::make('396174'),
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->get('/users')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('pos/Users')
+                ->where('users', function ($users) use ($manager): bool {
+                    $serializedManager = collect($users)->firstWhere('id', $manager->id);
+
+                    return is_array($serializedManager)
+                        && $serializedManager['has_pin'] === true
+                        && $serializedManager['has_pos_pin'] === true
+                        && ! array_key_exists('pin_hash', $serializedManager)
+                        && ! array_key_exists('pos_pin_hash', $serializedManager);
+                }));
+    }
+
+    public function test_tenant_user_cannot_retain_or_set_a_manager_pin(): void
+    {
+        $tenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        app(TenantContext::class)->set($tenantId);
+        $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+        $staff = User::create([
+            'name' => 'Regular Staff With Legacy PIN',
+            'email' => 'regular-staff-pin@example.test',
+            'password' => 'DemoPass123!',
+            'role' => 'tenant_user',
+            'pin_hash' => Hash::make('135792'),
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->from('/users')->put('/users/'.$staff->id, [
+            'name' => $staff->name,
+            'email' => $staff->email,
+            'role' => 'tenant_user',
+            'password' => '',
+            'pin' => '864209',
+            'clear_pin' => false,
+            'is_active' => true,
+        ])->assertRedirect('/users')
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($staff->fresh()->pin_hash);
+    }
+
+    public function test_duplicate_manager_and_pos_pins_return_field_validation_errors(): void
+    {
+        $tenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        app(TenantContext::class)->set($tenantId);
+        $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+        User::create([
+            'name' => 'PIN Holder',
+            'email' => 'duplicate-pin-holder@example.test',
+            'password' => 'DemoPass123!',
+            'role' => 'manager',
+            'pin_hash' => Hash::make('726419'),
+            'pos_pin_hash' => Hash::make('396174'),
+            'is_active' => true,
+        ]);
+        $target = User::create([
+            'name' => 'PIN Target',
+            'email' => 'duplicate-pin-target@example.test',
+            'password' => 'DemoPass123!',
+            'role' => 'manager',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->from('/users')->put('/users/'.$target->id, [
+            'name' => 'Updated PIN Target',
+            'email' => $target->email,
+            'role' => 'manager',
+            'password' => '',
+            'pin' => '726419',
+            'pos_pin' => '396174',
+            'is_active' => true,
+        ])->assertRedirect('/users')
+            ->assertSessionHasErrors([
+                'pin' => 'This Manager PIN is already assigned to another active user.',
+                'pos_pin' => 'This POS PIN is already assigned to another active user.',
+            ]);
+
+        $freshTarget = $target->fresh();
+        $this->assertSame('PIN Target', $freshTarget->name);
+        $this->assertNull($freshTarget->pin_hash);
+        $this->assertNull($freshTarget->pos_pin_hash);
+    }
+
+    public function test_a_user_can_save_their_own_existing_pins_when_updating_other_details(): void
+    {
+        $tenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        app(TenantContext::class)->set($tenantId);
+        $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+        $manager = User::create([
+            'name' => 'Existing PIN Manager',
+            'email' => 'existing-pin-manager@example.test',
+            'password' => 'DemoPass123!',
+            'role' => 'manager',
+            'pin_hash' => Hash::make('726419'),
+            'pos_pin_hash' => Hash::make('396174'),
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)->from('/users')->put('/users/'.$manager->id, [
+            'name' => 'Updated Existing PIN Manager',
+            'email' => $manager->email,
+            'role' => 'manager',
+            'password' => '',
+            'pin' => '726419',
+            'pos_pin' => '396174',
+            'is_active' => true,
+        ])->assertRedirect('/users')
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Updated Existing PIN Manager', $manager->fresh()->name);
+        $this->assertTrue(Hash::check('726419', $manager->fresh()->pin_hash));
+        $this->assertTrue(Hash::check('396174', $manager->fresh()->pos_pin_hash));
+    }
+
     public function test_pos_shifts_require_a_pin_and_online_sales_require_an_open_shift(): void
     {
         $tenant = Tenant::query()->where('slug', 'standard-demo')->firstOrFail();
