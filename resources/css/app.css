@@ -102,29 +102,13 @@ html {
     font-feature-settings: 'tnum';
 }
 
-.pos-theme[data-pos-theme='default'] {
-    --background: 220 20% 97%;
-    --foreground: 222 35% 13%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 35% 13%;
-    --primary: 218 40% 24%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 18% 92%;
-    --secondary-foreground: 222 35% 13%;
-    --muted: 220 16% 93%;
-    --muted-foreground: 218 12% 39%;
-    --accent: 218 35% 90%;
-    --accent-foreground: 222 35% 13%;
-    --border: 220 16% 85%;
-    --input: 220 16% 85%;
-    --ring: 218 40% 24%;
-}
-
-.pos-theme[data-pos-theme='cafe'] {
+:root[data-workspace-theme='cafe']:not(.dark) {
     --background: 35 45% 96%;
     --foreground: 24 35% 14%;
     --card: 40 50% 99%;
     --card-foreground: 24 35% 14%;
+    --popover: 40 50% 99%;
+    --popover-foreground: 24 35% 14%;
     --primary: 23 43% 29%;
     --primary-foreground: 0 0% 100%;
     --secondary: 35 34% 88%;
@@ -136,13 +120,23 @@ html {
     --border: 32 24% 80%;
     --input: 32 24% 80%;
     --ring: 23 43% 29%;
+    --sidebar-background: 35 45% 97%;
+    --sidebar-foreground: 24 35% 18%;
+    --sidebar-primary: 23 43% 29%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 36 58% 83%;
+    --sidebar-accent-foreground: 24 35% 14%;
+    --sidebar-border: 32 24% 80%;
+    --sidebar-ring: 23 43% 29%;
 }
 
-.pos-theme[data-pos-theme='fast-food'] {
+:root[data-workspace-theme='fast-food']:not(.dark) {
     --background: 43 100% 96%;
     --foreground: 350 44% 15%;
     --card: 0 0% 100%;
     --card-foreground: 350 44% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 350 44% 15%;
     --primary: 350 82% 35%;
     --primary-foreground: 0 0% 100%;
     --secondary: 45 100% 84%;
@@ -154,13 +148,23 @@ html {
     --border: 43 42% 79%;
     --input: 43 42% 79%;
     --ring: 350 82% 35%;
+    --sidebar-background: 43 100% 96%;
+    --sidebar-foreground: 350 44% 15%;
+    --sidebar-primary: 350 82% 35%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 45 100% 84%;
+    --sidebar-accent-foreground: 350 44% 15%;
+    --sidebar-border: 43 42% 79%;
+    --sidebar-ring: 350 82% 35%;
 }
 
-.pos-theme[data-pos-theme='fresh'] {
+:root[data-workspace-theme='fresh']:not(.dark) {
     --background: 145 38% 96%;
     --foreground: 151 38% 13%;
     --card: 0 0% 100%;
     --card-foreground: 151 38% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 151 38% 13%;
     --primary: 150 62% 27%;
     --primary-foreground: 0 0% 100%;
     --secondary: 145 34% 87%;
@@ -172,13 +176,23 @@ html {
     --border: 145 22% 78%;
     --input: 145 22% 78%;
     --ring: 150 62% 27%;
+    --sidebar-background: 145 38% 96%;
+    --sidebar-foreground: 151 38% 13%;
+    --sidebar-primary: 150 62% 27%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 145 34% 87%;
+    --sidebar-accent-foreground: 151 38% 13%;
+    --sidebar-border: 145 22% 78%;
+    --sidebar-ring: 150 62% 27%;
 }
 
-.pos-theme[data-pos-theme='orange'] {
+:root[data-workspace-theme='orange']:not(.dark) {
     --background: 27 100% 96%;
     --foreground: 19 43% 14%;
     --card: 0 0% 100%;
     --card-foreground: 19 43% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 19 43% 14%;
     --primary: 18 90% 35%;
     --primary-foreground: 0 0% 100%;
     --secondary: 28 66% 87%;
@@ -190,15 +204,26 @@ html {
     --border: 27 29% 79%;
     --input: 27 29% 79%;
     --ring: 18 90% 35%;
+    --sidebar-background: 27 100% 96%;
+    --sidebar-foreground: 19 43% 14%;
+    --sidebar-primary: 18 90% 35%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 28 66% 87%;
+    --sidebar-accent-foreground: 19 43% 14%;
+    --sidebar-border: 27 29% 79%;
+    --sidebar-ring: 18 90% 35%;
 }
 
-.pos-theme[data-pos-theme='dark'] {
+.dark[data-workspace-theme='cafe'],
+.dark[data-workspace-theme='fast-food'],
+.dark[data-workspace-theme='fresh'],
+.dark[data-workspace-theme='orange'] {
     --background: 222 28% 10%;
     --foreground: 210 30% 96%;
     --card: 222 25% 15%;
     --card-foreground: 210 30% 96%;
-    --primary: 153 72% 23%;
-    --primary-foreground: 0 0% 100%;
+    --popover: 222 25% 15%;
+    --popover-foreground: 210 30% 96%;
     --secondary: 220 22% 22%;
     --secondary-foreground: 210 30% 96%;
     --muted: 220 20% 21%;
@@ -207,7 +232,51 @@ html {
     --accent-foreground: 210 30% 96%;
     --border: 220 17% 31%;
     --input: 220 17% 31%;
-    --ring: 153 72% 38%;
+    --sidebar-background: 222 28% 9%;
+    --sidebar-foreground: 210 30% 96%;
+    --sidebar-accent: 220 22% 22%;
+    --sidebar-accent-foreground: 210 30% 96%;
+    --sidebar-border: 220 17% 31%;
+}
+
+.dark[data-workspace-theme='cafe'] {
+    --primary: 28 55% 58%;
+    --primary-foreground: 24 35% 12%;
+    --ring: 28 55% 58%;
+    --sidebar-primary: 28 55% 58%;
+    --sidebar-primary-foreground: 24 35% 12%;
+    --sidebar-ring: 28 55% 58%;
+}
+
+.dark[data-workspace-theme='fast-food'] {
+    --primary: 350 82% 58%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 45 82% 38%;
+    --ring: 350 82% 58%;
+    --sidebar-primary: 350 82% 58%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-ring: 350 82% 58%;
+}
+
+.dark[data-workspace-theme='fresh'] {
+    --primary: 150 56% 48%;
+    --primary-foreground: 151 38% 10%;
+    --ring: 150 56% 48%;
+    --sidebar-primary: 150 56% 48%;
+    --sidebar-primary-foreground: 151 38% 10%;
+    --sidebar-ring: 150 56% 48%;
+}
+
+.dark[data-workspace-theme='orange'] {
+    --primary: 18 90% 55%;
+    --primary-foreground: 19 43% 10%;
+    --ring: 18 90% 55%;
+    --sidebar-primary: 18 90% 55%;
+    --sidebar-primary-foreground: 19 43% 10%;
+    --sidebar-ring: 18 90% 55%;
+}
+
+.dark .pos-theme {
     --pos-success: #86efac;
     --pos-warning: #fde047;
     --pos-danger: #fca5a5;

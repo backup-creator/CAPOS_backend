@@ -62,6 +62,7 @@ Route::middleware(['auth:sanctum', 'tenant.suspended.guard', 'tenant.context', '
 
 Route::middleware(['auth:sanctum', 'tenant.admin', 'throttle:tenant-api'])->group(function () {
     Route::post('/v1/billing/checkout', [SaasBillingController::class, 'checkout']);
+    Route::post('/v1/billing/store-addons/checkout', [SaasBillingController::class, 'checkoutStoreAddon']);
     Route::post('/v1/billing/checkout/simulate', [SaasBillingController::class, 'simulateCheckout']);
     Route::post('/v1/billing/downgrade', [SaasBillingController::class, 'downgrade']);
     Route::post('/v1/billing/cancel', [SaasBillingController::class, 'cancel']);
@@ -85,6 +86,8 @@ Route::middleware([
     'api.usage',
 ])->group(function () {
     Route::get('/reports/cloud-hq', [CloudHqReportingController::class, 'summary'])
+        ->middleware('plan.entitlement:cloud_hq_reports,api_calls_per_day');
+    Route::get('/reports/cloud-hq/portfolio', [CloudHqReportingController::class, 'portfolio'])
         ->middleware('plan.entitlement:cloud_hq_reports,api_calls_per_day');
     Route::get('/csv/inventory/export', [CloudHqCsvController::class, 'inventoryExport'])
         ->middleware('plan.entitlement:csv_bulk_import,api_calls_per_day');
@@ -131,13 +134,13 @@ Route::prefix('v1/mobile')->group(function () {
                 ->middleware('throttle:10,1');
 
             Route::post('/sales/sync', [MobileSalesController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
             Route::post('/refunds/sync', [MobileRefundController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
             Route::post('/drawer/petty-cash/sync', [MobilePettyCashController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
             Route::post('/loyalty/points/sync', [MobilePointsLoyaltyController::class, 'sync'])
-                ->middleware(['throttle:30,1', 'api.usage', 'tenant.quota:api']);
+                ->middleware(['throttle:30,1', 'api.usage', 'plan.entitlement:api_calls_per_day']);
             Route::get('/sales/{sale}/receipt', [MobileSalesController::class, 'receipt'])
                 ->middleware('throttle:60,1');
         });

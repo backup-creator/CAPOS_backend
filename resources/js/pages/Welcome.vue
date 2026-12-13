@@ -14,6 +14,7 @@ type ConfiguredPlan = {
     name: string;
     monthly_price_centavos: number;
     annual_price_centavos: number;
+    store_addon_monthly_price_centavos?: number;
     trial_days: number;
     limits: Record<string, number | null>;
     features: Record<string, boolean>;
@@ -24,12 +25,13 @@ type Preset = { label: string; description: string; icon: string; modules: strin
 
 const props = defineProps<{ plans: LegacyPlan[]; saasPlans: ConfiguredPlan[]; presets: Record<string, Preset> }>();
 
-const peso = (centavos: number) => new Intl.NumberFormat('en-PH', {
-    style: 'currency',
-    currency: 'PHP',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-}).format(centavos / 100);
+const peso = (centavos: number) =>
+    new Intl.NumberFormat('en-PH', {
+        style: 'currency',
+        currency: 'PHP',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(centavos / 100);
 const icons: Record<string, Component> = { Store, Coffee, Utensils, Pill, Scissors, Scale };
 const benefits: Record<string, string> = {
     retail: 'Scan barcodes, convert cases into pieces, and stay ahead of low stock.',
@@ -71,28 +73,95 @@ const archetypeCards = Object.entries(props.presets).map(([key, preset], index) 
     };
 });
 const previews = [
-    { key: 'retail', label: 'Retail', sales: '₱8,420', metric: '67 transactions', alertTitle: 'Low-stock alert', alert: 'Instant noodles · 18 pcs left. Restock by case or piece.' },
-    { key: 'cafe', label: 'Cafe', sales: '₱12,640', metric: '4 orders in pickup queue', alertTitle: 'Cafe order flow', alert: 'Large milk tea sizes and add-ons are ready at checkout.' },
-    { key: 'restaurant', label: 'Eatery', sales: '₱15,420', metric: '4 open tables', alertTitle: 'Open table', alert: 'Table 4 · 2 items on tab, ready for more items or checkout.' },
-    { key: 'specialty_expiry', label: 'Botika', sales: '₱19,280', metric: '76 transactions', alertTitle: 'Expiring batch', alert: 'Vitamin C · batch B-2406 expires in 18 days.' },
-    { key: 'service', label: 'Salon', sales: '₱6,750', metric: '₱850 staff commissions', alertTitle: 'Service jobs', alert: 'Mia completed 3 services; one repair job is ready to claim.' },
-    { key: 'weight_bulk', label: 'Fresh/Bulk', sales: '₱7,890', metric: '0.50 kg sold', alertTitle: 'Fractional sale', alert: 'Jasmine rice · measured and sold by weight.' },
+    {
+        key: 'retail',
+        label: 'Retail',
+        sales: '₱8,420',
+        metric: '67 transactions',
+        alertTitle: 'Low-stock alert',
+        alert: 'Instant noodles · 18 pcs left. Restock by case or piece.',
+    },
+    {
+        key: 'cafe',
+        label: 'Cafe',
+        sales: '₱12,640',
+        metric: '4 orders in pickup queue',
+        alertTitle: 'Cafe order flow',
+        alert: 'Large milk tea sizes and add-ons are ready at checkout.',
+    },
+    {
+        key: 'restaurant',
+        label: 'Eatery',
+        sales: '₱15,420',
+        metric: '4 open tables',
+        alertTitle: 'Open table',
+        alert: 'Table 4 · 2 items on tab, ready for more items or checkout.',
+    },
+    {
+        key: 'specialty_expiry',
+        label: 'Botika',
+        sales: '₱19,280',
+        metric: '76 transactions',
+        alertTitle: 'Expiring batch',
+        alert: 'Vitamin C · batch B-2406 expires in 18 days.',
+    },
+    {
+        key: 'service',
+        label: 'Salon',
+        sales: '₱6,750',
+        metric: '₱850 staff commissions',
+        alertTitle: 'Service jobs',
+        alert: 'Mia completed 3 services; one repair job is ready to claim.',
+    },
+    {
+        key: 'weight_bulk',
+        label: 'Fresh/Bulk',
+        sales: '₱7,890',
+        metric: '0.50 kg sold',
+        alertTitle: 'Fractional sale',
+        alert: 'Jasmine rice · measured and sold by weight.',
+    },
 ];
 const selectedPreviewKey = ref('retail');
 const selectedPreview = computed(() => previews.find((preview) => preview.key === selectedPreviewKey.value) ?? previews[0]);
 const standardTrialDays = computed(() => props.saasPlans.find((plan) => plan.code === 'cloud_standard')?.trial_days ?? 0);
+const premiumIncludedLocations = computed(() => {
+    const included = props.saasPlans.find((plan) => plan.code === 'cloud_premium')?.limits.max_stores;
+
+    if (included === null || included === undefined) {
+        return 'unlimited locations';
+    }
+
+    return `${included.toLocaleString()} ${included === 1 ? 'location' : 'locations'}`;
+});
+const premiumStoreAddonPrice = computed(() => props.saasPlans.find((plan) => plan.code === 'cloud_premium')?.store_addon_monthly_price_centavos ?? 0);
 
 function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
     const value = plan.limits[key];
     return value === null || value === undefined ? 'Unlimited' : `${value.toLocaleString()}${suffix}`;
 }
+
+function locationAllowance(plan: ConfiguredPlan): string {
+    const limit = plan.limits.max_stores;
+    if (limit === null || limit === undefined) {
+        return 'Unlimited locations';
+    }
+
+    return `${limit.toLocaleString()} ${limit === 1 ? 'location' : 'locations'} included`;
+}
 </script>
 
 <template>
     <Head title="CA-POS | Tindahan operations, ready offline">
-        <meta name="description" content="A dependable, offline-ready POS for Philippine tindahan, cafes, eateries, pharmacies, salons, and bulk goods shops." />
+        <meta
+            name="description"
+            content="A dependable, offline-ready POS for Philippine tindahan, cafes, eateries, pharmacies, salons, and bulk goods shops."
+        />
         <meta property="og:title" content="CA-POS — Tindahan operations, ready offline" />
-        <meta property="og:description" content="Keep sales, inventory, and shifts moving across six Philippine business types, even when the connection drops." />
+        <meta
+            property="og:description"
+            content="Keep sales, inventory, and shifts moving across six Philippine business types, even when the connection drops."
+        />
         <meta property="og:image" content="/images/social-preview.svg" />
         <meta property="og:type" content="website" />
     </Head>
@@ -103,7 +172,9 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                 <div class="pointer-events-none absolute -right-12 -top-20 size-[22rem] rounded-full border border-white/10"></div>
                 <div class="relative mx-auto grid max-w-7xl items-center gap-12 px-5 py-14 sm:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:py-24">
                     <div class="max-w-xl">
-                        <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#f9c869]">
+                        <p
+                            class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#f9c869]"
+                        >
                             <span class="size-2 rounded-full bg-[#f9c869]"></span>
                             Made for the everyday tindahan
                         </p>
@@ -112,13 +183,20 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                             <span class="mt-2 block text-[#f9c869]">Even when the signal doesn’t.</span>
                         </h1>
                         <p class="mt-6 max-w-lg text-base leading-7 text-white/75 sm:text-lg">
-                            Sales, stock, and shifts in one dependable POS—built for sari-sari stores, cafes, eateries, botikas, salons, and bulk shops.
+                            Sales, stock, and shifts in one dependable POS—built for sari-sari stores, cafes, eateries, botikas, salons, and bulk
+                            shops.
                         </p>
                         <div class="mt-8 flex flex-wrap gap-3">
-                            <Link href="/register?plan_code=cloud_standard" class="inline-flex min-h-12 items-center rounded-xl bg-[#f9c869] px-5 font-bold text-[#183324] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#ffd98c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                            <Link
+                                href="/register?plan_code=cloud_standard"
+                                class="inline-flex min-h-12 items-center rounded-xl bg-[#f9c869] px-5 font-bold text-[#183324] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-[#ffd98c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                            >
                                 {{ standardTrialDays ? `Start ${standardTrialDays}-day trial` : 'Start a workspace' }}
                             </Link>
-                            <a href="#business-types" class="inline-flex min-h-12 items-center rounded-xl border border-white/25 px-5 font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                            <a
+                                href="#business-types"
+                                class="inline-flex min-h-12 items-center rounded-xl border border-white/25 px-5 font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                            >
                                 Find your store type
                             </a>
                         </div>
@@ -130,8 +208,14 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                     </div>
 
                     <div class="relative mx-auto w-full max-w-2xl">
-                        <div class="absolute -right-2 -top-3 z-10 hidden rotate-3 rounded-lg bg-[#e46b4f] px-3 py-2 text-xs font-black uppercase tracking-wider text-white shadow-lg sm:block">Ready for the counter</div>
-                        <div class="rounded-[1.75rem] border border-white/15 bg-[#fffdf7] p-3 text-[#193126] shadow-[0_24px_70px_rgba(0,0,0,0.28)] sm:p-5">
+                        <div
+                            class="absolute -right-2 -top-3 z-10 hidden rotate-3 rounded-lg bg-[#e46b4f] px-3 py-2 text-xs font-black uppercase tracking-wider text-white shadow-lg sm:block"
+                        >
+                            Ready for the counter
+                        </div>
+                        <div
+                            class="rounded-[1.75rem] border border-white/15 bg-[#fffdf7] p-3 text-[#193126] shadow-[0_24px_70px_rgba(0,0,0,0.28)] sm:p-5"
+                        >
                             <div class="flex items-center justify-between gap-4 border-b border-[#e7e0d2] px-2 pb-4">
                                 <div>
                                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-[#718074]">Today · Demo Store</p>
@@ -148,7 +232,11 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                                     :key="preview.key"
                                     type="button"
                                     class="min-h-10 shrink-0 rounded-full border px-3 text-sm font-bold transition"
-                                    :class="selectedPreviewKey === preview.key ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-sm' : 'border-[#ddd5c7] bg-white text-[#465548] hover:border-[#153c2c]'"
+                                    :class="
+                                        selectedPreviewKey === preview.key
+                                            ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-sm'
+                                            : 'border-[#ddd5c7] bg-white text-[#465548] hover:border-[#153c2c]'
+                                    "
                                     :aria-pressed="selectedPreviewKey === preview.key"
                                     @click="selectedPreviewKey = preview.key"
                                 >
@@ -166,7 +254,9 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                                     <p class="mt-2 text-sm font-semibold leading-6">{{ selectedPreview.alert }}</p>
                                 </article>
                             </div>
-                            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead8aa] bg-[#fff8e7] px-4 py-3">
+                            <div
+                                class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead8aa] bg-[#fff8e7] px-4 py-3"
+                            >
                                 <div class="flex items-center gap-3">
                                     <span class="grid size-9 place-items-center rounded-lg bg-[#f9c869] text-sm font-black text-[#183324]">!</span>
                                     <div>
@@ -176,7 +266,9 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                                 </div>
                                 <span class="rounded-full bg-[#f5e4bd] px-3 py-1 text-xs font-bold text-[#75551c]">Action needed</span>
                             </div>
-                            <div class="mt-4 flex items-center justify-between border-t border-dashed border-[#ddd5c7] px-2 pt-3 text-xs font-semibold text-[#718074]">
+                            <div
+                                class="mt-4 flex items-center justify-between border-t border-dashed border-[#ddd5c7] px-2 pt-3 text-xs font-semibold text-[#718074]"
+                            >
                                 <span>CA-POS · Built for local stores</span>
                                 <span>Offline-ready</span>
                             </div>
@@ -186,7 +278,9 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
             </section>
 
             <section class="border-b border-[#e4dac6] bg-[#fffdf7]">
-                <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-10 gap-y-3 px-5 py-5 text-center text-xs font-bold uppercase tracking-[0.14em] text-[#526354] sm:justify-between">
+                <div
+                    class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-10 gap-y-3 px-5 py-5 text-center text-xs font-bold uppercase tracking-[0.14em] text-[#526354] sm:justify-between"
+                >
                     <span>One counter</span>
                     <span>Six store workflows</span>
                     <span>Offline-first</span>
@@ -201,13 +295,15 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                             <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Not one-size-fits-all</p>
                             <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Different counters. One calmer way to run them.</h2>
                         </div>
-                        <p class="max-w-md text-sm leading-6 text-[#657365]">Choose the workflow that fits your business. Plan availability is clear before you sign up.</p>
+                        <p class="max-w-md text-sm leading-6 text-[#657365]">
+                            Choose the workflow that fits your business. Plan availability is clear before you sign up.
+                        </p>
                     </div>
                     <div class="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         <article
                             v-for="preset in archetypeCards"
                             :key="preset.key"
-                            class="group flex min-h-64 flex-col rounded-3xl border border-[#ded6c6] border-t-4 p-5 shadow-[0_8px_24px_rgba(42,53,38,0.05)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(42,53,38,0.1)]"
+                            class="group flex min-h-64 flex-col rounded-3xl border border-t-4 border-[#ded6c6] p-5 shadow-[0_8px_24px_rgba(42,53,38,0.05)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(42,53,38,0.1)]"
                             :style="{ borderTopColor: preset.accent, backgroundColor: preset.surface }"
                         >
                             <div class="flex items-start justify-between gap-3">
@@ -224,9 +320,12 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                                 :href="preset.href"
                                 class="mt-5 inline-flex min-h-11 items-center justify-between gap-2 rounded-xl border border-[#cfc7b8] bg-white/70 px-4 text-sm font-bold transition hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#153c2c]"
                             >
-                                Choose {{ preset.label }} <span aria-hidden="true">→</span><span class="sr-only"> business type on {{ preset.planName }}</span>
+                                Choose {{ preset.label }} <span aria-hidden="true">→</span
+                                ><span class="sr-only"> business type on {{ preset.planName }}</span>
                             </Link>
-                            <span v-else class="mt-5 inline-flex min-h-11 items-center rounded-xl border border-[#cfc7b8] px-4 text-sm text-[#687568]">Currently unavailable</span>
+                            <span v-else class="mt-5 inline-flex min-h-11 items-center rounded-xl border border-[#cfc7b8] px-4 text-sm text-[#687568]"
+                                >Currently unavailable</span
+                            >
                         </article>
                     </div>
                 </div>
@@ -242,7 +341,9 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                         <article class="rounded-3xl border border-white/15 bg-white/[0.06] p-6 lg:col-span-2">
                             <span class="text-xs font-black tracking-[0.16em] text-[#f9c869]">01 · KEEP SELLING</span>
                             <h3 class="mt-4 text-xl font-extrabold">The internet can drop. Your counter doesn’t have to.</h3>
-                            <p class="mt-2 max-w-lg text-sm leading-6 text-white/70">Queue POS activity on-device and sync it safely when the connection returns.</p>
+                            <p class="mt-2 max-w-lg text-sm leading-6 text-white/70">
+                                Queue POS activity on-device and sync it safely when the connection returns.
+                            </p>
                             <div class="mt-6 flex items-center gap-2 rounded-xl bg-[#0f3022] px-4 py-3 text-sm font-semibold">
                                 <span class="size-2 rounded-full bg-[#f9c869]"></span>
                                 Offline-ready · sync status stays visible
@@ -251,12 +352,16 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                         <article class="rounded-3xl bg-[#f9c869] p-6 text-[#193126]">
                             <span class="text-xs font-black tracking-[0.16em] text-[#77551c]">02 · KNOW YOUR STOCK</span>
                             <h3 class="mt-4 text-xl font-extrabold">Cases, pieces, batches, or kilos.</h3>
-                            <p class="mt-2 text-sm leading-6 text-[#4e5e4f]">Keep everyday inventory in the units and details your store actually uses.</p>
+                            <p class="mt-2 text-sm leading-6 text-[#4e5e4f]">
+                                Keep everyday inventory in the units and details your store actually uses.
+                            </p>
                         </article>
                         <article class="rounded-3xl bg-[#e9eee2] p-6 text-[#193126]">
                             <span class="text-xs font-black tracking-[0.16em] text-[#4f7454]">03 · CLOSE WITH CLARITY</span>
                             <h3 class="mt-4 text-xl font-extrabold">Every shift has a clear handoff.</h3>
-                            <p class="mt-2 text-sm leading-6 text-[#59685a]">Reconcile cash and e-wallet totals, open tables, and service jobs with an audit trail.</p>
+                            <p class="mt-2 text-sm leading-6 text-[#59685a]">
+                                Reconcile cash and e-wallet totals, open tables, and service jobs with an audit trail.
+                            </p>
                         </article>
                     </div>
                 </div>
@@ -269,38 +374,64 @@ function limit(plan: ConfiguredPlan, key: string, suffix = ''): string {
                             <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Straightforward pricing</p>
                             <h2 class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
                         </div>
-                        <p class="max-w-md text-sm leading-6 text-[#657365]">PHP pricing and clear limits. Payment references in this demo are not real charges.</p>
+                        <p class="max-w-md text-sm leading-6 text-[#657365]">
+                            PHP pricing and clear limits. Payment references in this demo are not real charges.
+                        </p>
                     </div>
                     <div class="mt-9 grid gap-5 lg:grid-cols-3">
                         <article
                             v-for="plan in saasPlans"
                             :key="plan.code"
                             class="flex flex-col rounded-3xl border p-6 sm:p-7"
-                            :class="plan.code === 'cloud_standard' ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-[0_18px_40px_rgba(21,60,44,0.2)]' : 'border-[#ded6c6] bg-[#fffdf7] text-[#1c3025]'"
+                            :class="
+                                plan.code === 'cloud_standard'
+                                    ? 'border-[#153c2c] bg-[#153c2c] text-white shadow-[0_18px_40px_rgba(21,60,44,0.2)]'
+                                    : 'border-[#ded6c6] bg-[#fffdf7] text-[#1c3025]'
+                            "
                         >
                             <p class="text-lg font-extrabold">{{ plan.name }}</p>
-                            <p class="mt-4 text-3xl font-black tracking-tight">{{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-semibold opacity-70"> / month</span></p>
-                            <p class="mt-1 text-sm opacity-70">{{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}</p>
+                            <p class="mt-4 text-3xl font-black tracking-tight">
+                                {{ peso(plan.monthly_price_centavos) }}<span class="text-sm font-semibold opacity-70"> / month</span>
+                            </p>
+                            <p class="mt-1 text-sm opacity-70">
+                                {{ plan.annual_price_centavos === 0 ? 'Free forever' : `${peso(plan.annual_price_centavos)} billed annually` }}
+                            </p>
                             <ul class="mt-6 flex-1 space-y-3 text-sm">
-                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_users') }} seats</li>
-                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_stores') }} stores</li>
-                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'max_skus') }} active SKUs</li>
-                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
-                                <li class="border-b border-current/10 pb-2">{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
+                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'max_users') }} seats</li>
+                                <li class="border-current/10 border-b pb-2">{{ locationAllowance(plan) }}</li>
+                                <li v-if="plan.store_addon_monthly_price_centavos" class="border-current/10 border-b pb-2">
+                                    Extra location: {{ peso(plan.store_addon_monthly_price_centavos) }} / month
+                                </li>
+                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'max_skus') }} active SKUs</li>
+                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'api_calls_per_day') }} API calls / day</li>
+                                <li class="border-current/10 border-b pb-2">{{ limit(plan, 'storage_mb', ' MB') }} storage</li>
                                 <li>{{ plan.support_tier }} support · {{ plan.sla_target ?? 'No SLA target' }} SLA</li>
                                 <li>{{ plan.trial_days ? `${plan.trial_days}-day free trial` : 'No free trial' }}</li>
-                                <li v-for="(enabled, feature) in plan.features" :key="feature">{{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}</li>
+                                <li v-for="(enabled, feature) in plan.features" :key="feature">
+                                    {{ String(feature).replaceAll('_', ' ') }}: {{ enabled ? 'included' : 'not included' }}
+                                </li>
                             </ul>
                             <Link
                                 :href="`/register?plan_code=${plan.code}`"
                                 class="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl px-4 text-center font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f9c869]"
-                                :class="plan.code === 'cloud_standard' ? 'bg-[#f9c869] text-[#183324] hover:bg-[#ffd98c]' : 'border border-[#cfc7b8] hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white'"
+                                :class="
+                                    plan.code === 'cloud_standard'
+                                        ? 'bg-[#f9c869] text-[#183324] hover:bg-[#ffd98c]'
+                                        : 'border border-[#cfc7b8] hover:border-[#153c2c] hover:bg-[#153c2c] hover:text-white'
+                                "
                             >
                                 {{ plan.trial_days ? `Try ${plan.trial_days} days free` : 'Choose plan' }}
                             </Link>
                         </article>
                     </div>
-                    <p class="mt-7 text-xs leading-5 text-[#657365]">Prices and quotas come from the active CA-POS plan configuration. Paid checkout is simulated in this MVP.</p>
+                    <p class="mt-5 text-sm leading-6 text-[#657365]">
+                        The included Cloud Premium allowance ({{ premiumIncludedLocations }}) is shared across all business workspaces in one account.
+                        Additional locations cost {{ peso(premiumStoreAddonPrice) }} each per month.
+                    </p>
+                    <p class="mt-7 text-xs leading-5 text-[#657365]">
+                        Prices and quotas come from the active CA-POS plan configuration. In this MVP, add-on checkout is simulated: each add-on lasts
+                        one month, does not renew automatically, and no real payment is collected.
+                    </p>
                 </div>
             </section>
         </main>

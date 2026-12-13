@@ -11,7 +11,7 @@ class InventoryLog extends Model
     use BelongsToTenant;
 
     protected $fillable = [
-        'product_id', 'user_id', 'reference_uuid', 'type', 'qty_change', 'qty_after', 'notes',
+        'store_id', 'product_id', 'user_id', 'reference_uuid', 'type', 'qty_change', 'qty_after', 'notes',
         'batch_number', 'expiry_date',
     ];
 
@@ -28,5 +28,10 @@ class InventoryLog extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
     }
 }

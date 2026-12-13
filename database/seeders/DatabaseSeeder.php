@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
@@ -21,10 +22,11 @@ use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\PosPinService;
+use App\Services\StoreInventoryService;
 use App\Services\TenantAuditLogger;
-use App\Support\StoreArchetypes;
 use App\Support\TenantContext;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -137,6 +139,20 @@ class DatabaseSeeder extends Seeder
                         'bank_transfer' => ['enabled' => false],
                     ],
                 ]);
+                $store = Store::firstOrCreate(
+                    ['tenant_id' => $tenant->id, 'store_uuid' => $tenant->uuid],
+                    [
+                        'name' => $tenant->name,
+                        'tax_regime' => 'NON_VAT',
+                        'vat_rate' => 12,
+                        'vat_registered' => false,
+                        'allow_negative_stock' => false,
+                        'require_pin_for_line_void' => true,
+                    ],
+                );
+                $cashier->stores()->syncWithoutDetaching([
+                    $store->id => ['tenant_id' => $tenant->id],
+                ]);
 
                 if (in_array('loyalty', $demo['modules'], true)) {
                     LoyaltyProgram::updateOrCreate(
@@ -221,7 +237,17 @@ class DatabaseSeeder extends Seeder
                 );
 
                 $products = $this->seedCatalog($demo['mode']);
-                $this->seedSampleShiftAndSale($tenant, $cashier, $products[0]);
+                foreach ($products as $product) {
+                    DB::table('store_inventories')->insertOrIgnore([
+                        'tenant_id' => $tenant->id,
+                        'store_id' => $store->id,
+                        'product_id' => $product->id,
+                        'stock_qty' => $product->stock_qty,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+                $this->seedSampleShiftAndSale($tenant, $cashier, $products[0], $store);
             });
         }
 
@@ -285,38 +311,33 @@ class DatabaseSeeder extends Seeder
 
     private function seedPlans(): array
     {
-        $definitions = [
-            [
-                'slug' => 'free', 'name' => 'Free', 'monthly_price' => 0, 'annual_price' => 0,
-                'max_users' => 2, 'max_records_per_month' => 1000, 'max_storage_mb' => 100,
-                'max_api_calls_per_day' => 0, 'reports_level' => 'basic', 'support_tier' => 'Community',
-                'uptime_sla' => 'None', 'trial_days' => 0, 'modules' => ['retail', 'cafe'],
-            ],
-            [
-                'slug' => 'standard', 'name' => 'Standard', 'monthly_price' => 499, 'annual_price' => 4990,
-                'max_users' => 5, 'max_records_per_month' => 10000, 'max_storage_mb' => 2048,
-                'max_api_calls_per_day' => 5000, 'reports_level' => 'full', 'support_tier' => 'Email',
-                'uptime_sla' => '99.5%', 'trial_days' => 14, 'modules' => ['retail', 'cafe', 'restaurant', 'weight_bulk', 'loyalty'],
-            ],
-            [
-                'slug' => 'premium', 'name' => 'Premium', 'monthly_price' => 1299, 'annual_price' => 12990,
-                'max_users' => null, 'max_records_per_month' => 100000, 'max_storage_mb' => 20480,
-                'max_api_calls_per_day' => 50000, 'reports_level' => 'full', 'support_tier' => 'Priority',
-                'uptime_sla' => '99.9%', 'trial_days' => 14, 'modules' => array_keys(StoreArchetypes::moduleOptions()),
-            ],
+        $legacySlugs = [
+            'starter_free' => 'free',
+            'cloud_standard' => 'standard',
+            'cloud_premium' => 'premium',
         ];
-
         $plans = [];
-        foreach ($definitions as $definition) {
-            $plan = Plan::updateOrCreate(['slug' => $definition['slug']], [
-                ...collect($definition)->except('modules')->all(),
-                'limits_json' => collect($definition)->only([
-                    'max_users', 'max_records_per_month', 'max_storage_mb', 'max_api_calls_per_day',
-                    'reports_level', 'support_tier', 'uptime_sla', 'modules',
-                ])->all(),
+        foreach (config('capos_plans', []) as $code => $definition) {
+            $slug = $legacySlugs[$code] ?? $code;
+            $limits = $definition['limits'];
+            $features = $definition['features'];
+
+            $plan = Plan::updateOrCreate(['slug' => $slug], [
+                'name' => $definition['name'],
+                'monthly_price' => $definition['monthly_price_centavos'] / 100,
+                'annual_price' => $definition['annual_price_centavos'] / 100,
+                'max_users' => $limits['max_users'],
+                'max_records_per_month' => $limits['max_records_per_month'],
+                'max_storage_mb' => $limits['storage_mb'],
+                'max_api_calls_per_day' => $limits['api_calls_per_day'],
+                'reports_level' => $features['cloud_hq_reports'] ? 'full' : 'basic',
+                'support_tier' => $definition['support_tier'],
+                'uptime_sla' => $definition['sla_target'] ?? 'None',
+                'trial_days' => $definition['trial_days'],
+                'limits_json' => $limits,
                 'is_active' => true,
             ]);
-            $plans[$plan->slug] = $plan;
+            $plans[$slug] = $plan;
         }
 
         return $plans;
@@ -507,13 +528,17 @@ class DatabaseSeeder extends Seeder
         return $product;
     }
 
-    private function seedSampleShiftAndSale(Tenant $tenant, User $cashier, Product $product): void
+    private function seedSampleShiftAndSale(Tenant $tenant, User $cashier, Product $product, Store $store): void
     {
         $admin = User::query()->where('role', 'tenant_admin')->firstOrFail();
         $businessDate = now(config('app.timezone'))->toDateString();
-        $businessDay = BusinessDay::query()->whereDate('business_date', $businessDate)->first();
+        $businessDay = BusinessDay::query()
+            ->where('store_id', $store->id)
+            ->whereDate('business_date', $businessDate)
+            ->first();
         if (! $businessDay) {
             $businessDay = BusinessDay::create([
+                'store_id' => $store->id,
                 'business_date' => $businessDate,
                 'status' => 'open',
                 'opened_by' => $admin->id,
@@ -528,6 +553,7 @@ class DatabaseSeeder extends Seeder
             ['uuid' => $shiftUuid],
             [
                 'device_name' => 'Demo Tablet',
+                'store_id' => $store->id,
                 'cashier_id' => $cashier->id,
                 'business_day_id' => $businessDay->id,
                 'opened_at' => now()->startOfDay(),
@@ -541,6 +567,9 @@ class DatabaseSeeder extends Seeder
         if ($shift->business_day_id !== $businessDay->id) {
             $shift->update(['business_day_id' => $businessDay->id]);
         }
+        if ($shift->store_id === null) {
+            $shift->update(['store_id' => $store->id]);
+        }
         $businessDay->update([
             'opening_float_total' => Shift::query()->where('business_day_id', $businessDay->id)->sum('opening_cash'),
         ]);
@@ -550,6 +579,7 @@ class DatabaseSeeder extends Seeder
             ['uuid' => $saleUuid],
             [
                 'shift_id' => $shift->id,
+                'store_id' => $store->id,
                 'business_day_id' => $businessDay->id,
                 'cashier_id' => $cashier->id,
                 'order_number' => strtoupper(substr($tenant->slug, 0, 5)).'-0001',
@@ -567,6 +597,9 @@ class DatabaseSeeder extends Seeder
                 'business_day_id' => $businessDay->id,
                 'daily_order_no' => 1,
             ]);
+        }
+        if ($sale->store_id === null) {
+            $sale->update(['store_id' => $store->id]);
         }
 
         if ($sale->wasRecentlyCreated) {
@@ -593,14 +626,15 @@ class DatabaseSeeder extends Seeder
 
         if ($product->track_inventory
             && ! InventoryLog::where('reference_uuid', $sale->uuid)->where('type', 'sale')->exists()) {
-            $product->decrement('stock_qty', 1);
+            $quantityAfter = app(StoreInventoryService::class)->change($product, $store, -1);
             InventoryLog::create([
+                'store_id' => $store->id,
                 'product_id' => $product->id,
                 'user_id' => $cashier->id,
                 'reference_uuid' => $sale->uuid,
                 'type' => 'sale',
                 'qty_change' => -1,
-                'qty_after' => $product->fresh()->stock_qty,
+                'qty_after' => $quantityAfter,
                 'notes' => 'Seeded demo sale.',
             ]);
         }

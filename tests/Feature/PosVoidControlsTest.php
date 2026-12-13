@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -19,6 +20,7 @@ use App\Services\BusinessDayReadingService;
 use App\Services\PosPinService;
 use App\Support\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -36,6 +38,11 @@ class PosVoidControlsTest extends TestCase
 
         $product = Product::query()->where('name', 'Bottled Water 500ml')->firstOrFail();
         $product->update(['stock_qty' => 0, 'track_inventory' => true, 'selling_price' => 10]);
+        $store = Store::query()->where('tenant_id', $tenantId)->orderBy('id')->firstOrFail();
+        DB::table('store_inventories')
+            ->where('store_id', $store->id)
+            ->where('product_id', $product->id)
+            ->update(['stock_qty' => 0]);
         app(TenantContext::class)->set(null);
         $token = $this->login($owner);
 
@@ -108,6 +115,11 @@ class PosVoidControlsTest extends TestCase
         StoreSetting::query()->firstOrFail()->update(['allow_negative_stock' => false]);
         $product = Product::query()->where('name', 'Bottled Water 500ml')->firstOrFail();
         $product->update(['stock_qty' => 0, 'track_inventory' => true]);
+        $store = Store::query()->where('tenant_id', $tenantId)->orderBy('id')->firstOrFail();
+        DB::table('store_inventories')
+            ->where('store_id', $store->id)
+            ->where('product_id', $product->id)
+            ->update(['stock_qty' => 0]);
 
         $this->actingAs($cashier)->postJson('/pos/terminal/inventory/quick-stock-in', [
             'product_id' => $product->id,
@@ -222,6 +234,8 @@ class PosVoidControlsTest extends TestCase
             'is_active' => true,
             ...app(PosPinService::class)->pinAttributesFor('2222'),
         ]);
+        $store = Store::query()->where('tenant_id', $tenantId)->orderBy('id')->firstOrFail();
+        $manager->stores()->attach($store->id, ['tenant_id' => $tenantId]);
         $product = Product::query()->where('name', 'Bottled Water 500ml')->firstOrFail();
         $currentShift = $this->openShift($businessDay, $cashier);
         $currentSale = $this->createSale($businessDay, $currentShift, $cashier, $product, [
@@ -510,6 +524,7 @@ class PosVoidControlsTest extends TestCase
     {
         return Shift::create([
             'uuid' => (string) Str::uuid(),
+            'store_id' => Store::query()->where('tenant_id', $businessDay->tenant_id)->orderBy('id')->value('id'),
             'cashier_id' => $cashier->id,
             'business_day_id' => $businessDay->id,
             'opened_at' => now(),
@@ -548,6 +563,7 @@ class PosVoidControlsTest extends TestCase
         $subtotal = (float) ($overrides['subtotal'] ?? 50);
         $sale = Sale::create([
             'uuid' => (string) Str::uuid(),
+            'store_id' => $shift->store_id,
             'shift_id' => $shift->id,
             'business_day_id' => $businessDay->id,
             'cashier_id' => $cashier->id,

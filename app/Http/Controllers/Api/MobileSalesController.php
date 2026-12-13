@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\DrawerMovement;
 use App\Models\Sale;
+use App\Models\Shift;
 use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Services\Accounting\Money;
 use App\Services\SaleTaxService;
+use App\Services\StoreAccessService;
+use App\Services\StoreInventoryService;
 use App\Support\MobileApiPayload;
 use App\Support\PayloadSanitizer;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +30,8 @@ class MobileSalesController extends Controller
         SaleTaxService $taxes,
         PayloadSanitizer $sanitizer,
         Money $money,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
     ): JsonResponse {
         $sanitized = $sanitizer->sanitize($request->all());
         $request->replace($sanitized);
@@ -37,51 +42,37 @@ class MobileSalesController extends Controller
             $sales = is_array($singleSale) ? [$singleSale] : [$request->all()];
         }
 
-        $validated = Validator::make(['sales' => $sales], [
+        $validated = Validator::make([
+            'store_uuid' => $request->input('store_uuid'),
+            'sales' => $sales,
+        ], [
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
             'sales' => ['required', 'array', 'min:1'],
             'sales.*' => ['required', 'array'],
             'sales.*.client_sale_id' => ['nullable', 'string', 'max:255'],
             'sales.*.uuid' => ['nullable', 'uuid'],
+            'sales.*.store_uuid' => ['sometimes', 'nullable', 'uuid'],
         ])->validate();
 
         $user = $request->user();
+        $defaultStore = ($validated['store_uuid'] ?? null) === null
+            ? null
+            : $storeAccess->resolve($user, $validated['store_uuid']);
         $clientIds = [];
         $normalized = [];
-        $storeMismatchIds = [];
+        $shiftMismatchIds = [];
         $conflictIds = [];
         foreach ($sales as $index => $sale) {
-            $requestedStoreUuid = $sale['store_uuid'] ?? null;
-            $store = $requestedStoreUuid
-                ? Store::query()
-                    ->where('store_uuid', $requestedStoreUuid)
-                    ->where('tenant_id', $request->user()->tenant_id)
-                    ->first()
-                : Store::query()
-                    ->where('tenant_id', $request->user()->tenant_id)
-                    ->orderBy('id')
-                    ->first();
-            if (! $store) {
-                if (! $requestedStoreUuid) {
-                    $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
-                    $settings = StoreSetting::query()->first();
-                    $store = Store::create([
-                        'tenant_id' => $tenant->id,
-                        'store_uuid' => (string) $tenant->uuid,
-                        'name' => $tenant->name,
-                        'tax_regime' => $settings?->vat_registered ? 'VAT_REGISTERED' : 'NON_VAT',
-                        'vat_rate' => $settings?->vat_rate ?? 12,
-                        'vat_registered' => (bool) ($settings?->vat_registered ?? false),
-                        'allow_negative_stock' => (bool) ($settings?->allow_negative_stock ?? false),
-                        'require_pin_for_line_void' => (bool) ($settings?->require_pin_for_line_void ?? true),
-                    ]);
-                } else {
-                    $storeMismatchIds[$index] = $requestedStoreUuid;
-
-                    continue;
-                }
-            }
-            if ($requestedStoreUuid && (string) $store->store_uuid !== (string) $requestedStoreUuid) {
-                $storeMismatchIds[$index] = $requestedStoreUuid;
+            $requestedStoreUuid = $sale['store_uuid'] ?? $defaultStore?->store_uuid;
+            $store = $storeAccess->resolve($user, $requestedStoreUuid);
+            $shiftStoreId = isset($sale['shift_uuid'])
+                ? Shift::query()
+                    ->where('uuid', $sale['shift_uuid'])
+                    ->where('tenant_id', $user->tenant_id)
+                    ->value('store_id')
+                : null;
+            if (isset($sale['shift_uuid']) && $shiftStoreId !== null && (int) $shiftStoreId !== (int) $store->id) {
+                $shiftMismatchIds[$index] = $requestedStoreUuid;
 
                 continue;
             }
@@ -174,12 +165,12 @@ class MobileSalesController extends Controller
             $clientIds[$uuid] = $clientId ?? $uuid;
         }
 
-        if ($storeMismatchIds !== [] && $normalized === []) {
-            $results = collect($storeMismatchIds)->map(fn (string $storeUuid, int $index): array => [
+        if ($shiftMismatchIds !== [] && $normalized === []) {
+            $results = collect($shiftMismatchIds)->map(fn (?string $storeUuid, int $index): array => [
                 'client_sale_id' => $sales[$index]['client_sale_id'] ?? $sales[$index]['uuid'] ?? (string) $index,
                 'outcome' => 'FORBIDDEN_STORE_MISMATCH',
                 'code' => 'FORBIDDEN',
-                'message' => 'The store_uuid or shift_id does not belong to the authenticated tenant/store.',
+                'message' => 'The shift does not belong to the selected store.',
             ]);
 
             return response()->json([
@@ -218,7 +209,7 @@ class MobileSalesController extends Controller
         }
 
         $request->merge(['sales' => $normalized]);
-        $syncResult = $sync->push($request, $taxes)->getData(true);
+        $syncResult = $sync->push($request, $taxes, $inventory, $storeAccess)->getData(true);
         $syncedUuids = $syncResult['synced_uuids']['sales'] ?? [];
         $receipts = [];
 
@@ -335,12 +326,12 @@ class MobileSalesController extends Controller
                 'message' => $error['message'],
             ]);
         }
-        foreach ($storeMismatchIds as $index => $storeUuid) {
+        foreach ($shiftMismatchIds as $index => $storeUuid) {
             $results->push([
                 'client_sale_id' => $sales[$index]['client_sale_id'] ?? $sales[$index]['uuid'] ?? (string) $index,
                 'outcome' => 'FORBIDDEN_STORE_MISMATCH',
                 'code' => 'FORBIDDEN',
-                'message' => 'The store_uuid or shift_id does not belong to the authenticated tenant/store.',
+                'message' => 'The shift does not belong to the selected store.',
             ]);
         }
         foreach ($conflictIds as $uuid => $clientId) {
@@ -353,13 +344,13 @@ class MobileSalesController extends Controller
         }
 
         $accepted = collect($syncedUuids)->count();
-        $rejected = $errors->count() + count($storeMismatchIds) + count($conflictIds);
+        $rejected = $errors->count() + count($shiftMismatchIds) + count($conflictIds);
         $response = [
             'sales' => $receipts,
             'errors' => $errors,
             'synced_uuids' => $syncResult['synced_uuids']['sales'] ?? [],
             'summary' => [
-                'accepted' => $accepted - count($storeMismatchIds),
+                'accepted' => $accepted - count($shiftMismatchIds),
                 'already_synced' => 0,
                 'accepted_updated' => 0,
                 'rejected' => $rejected,
@@ -370,12 +361,22 @@ class MobileSalesController extends Controller
         return response()->json($response, $rejected > 0 ? 207 : 200);
     }
 
-    public function receipt(string $sale, Request $request, MobileApiPayload $payloads): JsonResponse
-    {
+    public function receipt(
+        string $sale,
+        Request $request,
+        MobileApiPayload $payloads,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $record = Sale::query()
             ->where(fn ($query) => $query->whereKey($sale)->orWhere('uuid', $sale))
             ->with(['items.assignedStaff', 'payments', 'cashier', 'customer', 'voidedByUser'])
             ->firstOrFail();
+        abort_unless(
+            $record->store_id !== null
+                && $storeAccess->storesFor($request->user())->whereKey($record->store_id)->exists(),
+            404,
+            'Sale not found.',
+        );
 
         return response()->json($this->receiptPayload($record, $payloads));
     }

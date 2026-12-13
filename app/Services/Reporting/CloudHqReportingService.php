@@ -8,12 +8,17 @@ use App\Models\Sale;
 use App\Models\SaleRefund;
 use App\Models\SaleRefundItem;
 use App\Models\Store;
+use App\Models\Tenant;
+use App\Services\StoreInventoryService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class CloudHqReportingService
 {
+    public function __construct(private StoreInventoryService $inventory) {}
+
     public function summary(int $tenantId, ?string $storeUuid, ?string $from, ?string $to): array
     {
         $storeIds = $this->storeIds($tenantId, $storeUuid);
@@ -65,6 +70,7 @@ class CloudHqReportingService
         ];
 
         $drawerExpected = (int) $drawers->sum('amount_centavos');
+        $analytics = $this->analytics($sales, $tenantId, $storeIds, $from, $to);
 
         return [
             'store_uuid' => $storeUuid,
@@ -86,9 +92,229 @@ class CloudHqReportingService
             'accountant_review_required' => $completed->contains(
                 fn (Sale $sale): bool => $sale->tax_regime === 'PERCENTAGE_TAX',
             ),
+            'analytics' => $analytics,
             'ginansya' => $this->ginansya($storeIds, $from, $to),
             'low_stock' => $this->lowStock($tenantId, $storeIds),
         ];
+    }
+
+    /**
+     * @param  Collection<int, Tenant>  $workspaces
+     * @return array<string, mixed>
+     */
+    public function portfolioAnalytics(Collection $workspaces, ?string $from, ?string $to): array
+    {
+        [$start, $end, $granularity] = $this->analyticsPeriod($from, $to);
+        $tenantIds = $workspaces->modelKeys();
+        $stores = DB::table('stores')
+            ->whereIn('tenant_id', $tenantIds)
+            ->get(['id', 'tenant_id', 'name']);
+        $sales = DB::table('sales')
+            ->whereIn('tenant_id', $tenantIds)
+            ->whereIn('store_id', $stores->pluck('id'))
+            ->whereBetween('sold_at', [$start->startOfDay(), $end->endOfDay()])
+            ->get(['tenant_id', 'store_id', 'sold_at', 'status', 'net_centavos', 'grand_total']);
+        $refunds = DB::table('sale_refunds')
+            ->join('stores', 'stores.id', '=', 'sale_refunds.store_id')
+            ->whereIn('stores.tenant_id', $tenantIds)
+            ->whereBetween('sale_refunds.created_at', [$start->startOfDay(), $end->endOfDay()])
+            ->get([
+                'stores.tenant_id',
+                'sale_refunds.created_at',
+                'sale_refunds.total_refund_centavos',
+            ]);
+
+        $businesses = [];
+        $trend = $this->emptyTrend($start, $end, $granularity);
+        foreach ($workspaces as $workspace) {
+            $businesses[$workspace->id] = [
+                'tenant_id' => (int) $workspace->id,
+                'name' => $workspace->name,
+                'completed_sales_centavos' => 0,
+                'refunds_centavos' => 0,
+                'net_sales_centavos' => 0,
+                'transactions' => 0,
+            ];
+        }
+
+        foreach ($sales as $sale) {
+            if ($sale->status !== 'completed') {
+                continue;
+            }
+
+            $date = CarbonImmutable::parse($sale->sold_at);
+            $bucket = $this->analyticsBucket($date, $granularity);
+            $amount = $sale->net_centavos !== null
+                ? (int) $sale->net_centavos
+                : $this->decimalPesoToCentavos((string) $sale->grand_total);
+            $tenantId = (int) $sale->tenant_id;
+            if (! isset($businesses[$tenantId])) {
+                continue;
+            }
+
+            $businesses[$tenantId]['completed_sales_centavos'] += $amount;
+            $businesses[$tenantId]['net_sales_centavos'] += $amount;
+            $businesses[$tenantId]['transactions']++;
+            $trend[$bucket]['net_sales_centavos'] += $amount;
+            $trend[$bucket]['transactions']++;
+        }
+
+        foreach ($refunds as $refund) {
+            $tenantId = (int) $refund->tenant_id;
+            if (! isset($businesses[$tenantId])) {
+                continue;
+            }
+
+            $amount = (int) $refund->total_refund_centavos;
+            $businesses[$tenantId]['refunds_centavos'] += $amount;
+            $businesses[$tenantId]['net_sales_centavos'] -= $amount;
+            $bucket = $this->analyticsBucket(
+                CarbonImmutable::parse($refund->created_at),
+                $granularity,
+            );
+            $trend[$bucket]['net_sales_centavos'] -= $amount;
+        }
+
+        return [
+            'granularity' => $granularity,
+            'trend' => array_values($trend),
+            'businesses' => array_values($businesses),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Sale>  $sales
+     * @param  list<int>  $storeIds
+     * @return array<string, mixed>
+     */
+    private function analytics(
+        Collection $sales,
+        int $tenantId,
+        array $storeIds,
+        ?string $from,
+        ?string $to,
+    ): array {
+        [$start, $end, $granularity] = $this->analyticsPeriod($from, $to);
+        $trend = $this->emptyTrend($start, $end, $granularity);
+        $stores = DB::table('stores')
+            ->where('tenant_id', $tenantId)
+            ->whereIn('id', $storeIds)
+            ->orderBy('name')
+            ->get(['id', 'store_uuid', 'name']);
+        $storeStats = [];
+        foreach ($stores as $store) {
+            $storeStats[$store->id] = [
+                'store_uuid' => $store->store_uuid,
+                'store_name' => $store->name,
+                'net_sales_centavos' => 0,
+                'transactions' => 0,
+            ];
+        }
+
+        foreach ($sales as $sale) {
+            if ($sale->status !== 'completed'
+                || $sale->sold_at->toDateString() < $start->toDateString()
+                || $sale->sold_at->toDateString() > $end->toDateString()) {
+                continue;
+            }
+
+            $amount = $this->saleNetCentavos($sale);
+            $bucket = $this->analyticsBucket(
+                CarbonImmutable::parse($sale->sold_at),
+                $granularity,
+            );
+            $trend[$bucket]['net_sales_centavos'] += $amount;
+            $trend[$bucket]['transactions']++;
+            if (isset($storeStats[$sale->store_id])) {
+                $storeStats[$sale->store_id]['net_sales_centavos'] += $amount;
+                $storeStats[$sale->store_id]['transactions']++;
+            }
+        }
+
+        $refunds = DB::table('sale_refunds')
+            ->whereIn('store_id', $storeIds)
+            ->whereBetween('created_at', [$start->startOfDay(), $end->endOfDay()])
+            ->get(['store_id', 'created_at', 'total_refund_centavos']);
+        foreach ($refunds as $refund) {
+            $amount = (int) $refund->total_refund_centavos;
+            $bucket = $this->analyticsBucket(
+                CarbonImmutable::parse($refund->created_at),
+                $granularity,
+            );
+            $trend[$bucket]['net_sales_centavos'] -= $amount;
+            if (isset($storeStats[$refund->store_id])) {
+                $storeStats[$refund->store_id]['net_sales_centavos'] -= $amount;
+            }
+        }
+
+        return [
+            'from' => $start->toDateString(),
+            'to' => $end->toDateString(),
+            'granularity' => $granularity,
+            'trend' => array_values($trend),
+            'stores' => array_values($storeStats),
+        ];
+    }
+
+    /**
+     * @return array{CarbonImmutable, CarbonImmutable, string}
+     */
+    private function analyticsPeriod(?string $from, ?string $to): array
+    {
+        $end = $to !== null
+            ? CarbonImmutable::parse($to)->startOfDay()
+            : CarbonImmutable::today();
+        $start = $from !== null
+            ? CarbonImmutable::parse($from)->startOfDay()
+            : $end->subDays(29);
+        if ($start->greaterThan($end)) {
+            $end = $start;
+        }
+
+        $days = $start->diffInDays($end) + 1;
+        $granularity = $days <= 90 ? 'day' : ($days <= 730 ? 'week' : 'month');
+
+        return [$start, $end, $granularity];
+    }
+
+    /**
+     * @return array<string, array{date: string, net_sales_centavos: int, transactions: int}>
+     */
+    private function emptyTrend(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        string $granularity,
+    ): array {
+        $cursor = match ($granularity) {
+            'week' => $start->startOfWeek(),
+            'month' => $start->startOfMonth(),
+            default => $start,
+        };
+        $trend = [];
+        while ($cursor->lessThanOrEqualTo($end)) {
+            $date = $cursor->toDateString();
+            $trend[$date] = [
+                'date' => $date,
+                'net_sales_centavos' => 0,
+                'transactions' => 0,
+            ];
+            $cursor = match ($granularity) {
+                'week' => $cursor->addWeek(),
+                'month' => $cursor->addMonth(),
+                default => $cursor->addDay(),
+            };
+        }
+
+        return $trend;
+    }
+
+    private function analyticsBucket(CarbonImmutable $date, string $granularity): string
+    {
+        return match ($granularity) {
+            'week' => $date->startOfWeek()->toDateString(),
+            'month' => $date->startOfMonth()->toDateString(),
+            default => $date->toDateString(),
+        };
     }
 
     public function ginansya(array $storeIds, ?string $from, ?string $to): array
@@ -144,14 +370,35 @@ class CloudHqReportingService
 
     public function lowStock(int $tenantId, array $storeIds): array
     {
-        return Product::query()
+        $products = Product::query()
             ->where('tenant_id', $tenantId)
             ->where('track_inventory', true)
             ->whereNotNull('reorder_level')
-            ->whereColumn('stock_qty', '<=', 'reorder_level')
-            ->orderBy('stock_qty')
-            ->get(['id', 'name', 'sku', 'stock_qty', 'reorder_level'])
-            ->toArray();
+            ->get(['id', 'name', 'sku', 'reorder_level']);
+
+        return Store::query()
+            ->where('tenant_id', $tenantId)
+            ->whereIn('id', $storeIds)
+            ->orderBy('name')
+            ->get(['id', 'tenant_id', 'store_uuid', 'name'])
+            ->flatMap(function (Store $store) use ($products): Collection {
+                $stockLevels = $this->inventory->stockLevelsFor($store);
+
+                return $products
+                    ->filter(fn (Product $product): bool => ($stockLevels[$product->id] ?? 0)
+                        <= (float) $product->reorder_level)
+                    ->map(fn (Product $product): array => [
+                        'id' => $product->id,
+                        'name' => $product->name,
+                        'sku' => $product->sku,
+                        'stock_qty' => $stockLevels[$product->id] ?? 0,
+                        'reorder_level' => $product->reorder_level,
+                        'store_uuid' => $store->store_uuid,
+                        'store_name' => $store->name,
+                    ]);
+            })
+            ->values()
+            ->all();
     }
 
     private function storeIds(int $tenantId, ?string $storeUuid): array

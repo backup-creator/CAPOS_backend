@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PointsCustomer;
 use App\Models\PointsLoyaltyTransaction;
-use App\Models\Store;
+use App\Services\StoreAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class MobilePointsLoyaltyController extends Controller
 {
-    public function sync(Request $request): JsonResponse
+    public function sync(Request $request, StoreAccessService $storeAccess): JsonResponse
     {
         $data = $request->validate([
             'store_uuid' => ['required', 'uuid'],
@@ -26,9 +26,8 @@ class MobilePointsLoyaltyController extends Controller
             'transactions.*.balance_after' => ['required', 'integer'],
         ]);
 
-        $store = Store::query()
+        $store = $storeAccess->storesFor($request->user())
             ->where('store_uuid', $data['store_uuid'])
-            ->where('tenant_id', $request->user()->tenant_id)
             ->first();
         if (! $store) {
             abort(403, 'The store_uuid does not belong to the authenticated tenant.');

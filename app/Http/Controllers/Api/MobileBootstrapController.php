@@ -9,13 +9,14 @@ use App\Models\Customer;
 use App\Models\InventoryLog;
 use App\Models\Product;
 use App\Models\Shift;
-use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\BusinessDayReadingService;
 use App\Services\EntitlementService;
 use App\Services\LoyaltyService;
 use App\Services\PosPinService;
+use App\Services\StoreAccessService;
+use App\Services\StoreInventoryService;
 use App\Support\MobileApiPayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,14 +30,16 @@ class MobileBootstrapController extends Controller
         PosPinService $pins,
         BusinessDayReadingService $readings,
         MobileApiPayload $payloads,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
     ): JsonResponse {
         $user = $request->user();
+        $data = $request->validate([
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
+        ]);
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
-        $store = Store::query()
-            ->where('tenant_id', $tenant->id)
-            ->when($request->filled('store_uuid'), fn ($query) => $query->where('store_uuid', $request->string('store_uuid')->toString()))
-            ->orderBy('id')
-            ->first();
+        $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
+        $stores = $storeAccess->storesFor($user)->orderBy('id')->get(['store_uuid', 'name']);
         $identity = $payloads->identity($user, $tenant, $entitlements);
         $identity['store_settings'] = [
             ...$identity['store_settings'],
@@ -62,9 +65,14 @@ class MobileBootstrapController extends Controller
                 'units_per_purchase', 'has_variants', 'track_inventory', 'notes', 'batch_number', 'expiry_date',
                 'tax_category',
             ]);
+        $products->each(fn (Product $product) => $product->setAttribute(
+            'stock_qty',
+            $inventory->stockFor($store, (int) $product->id),
+        ));
 
         $activeBatchLogs = InventoryLog::query()
             ->whereIn('product_id', $products->pluck('id'))
+            ->where('store_id', $store->id)
             ->where('type', 'stock_in')
             ->whereNotNull('batch_number')
             ->whereDate('expiry_date', '>=', today())
@@ -73,20 +81,23 @@ class MobileBootstrapController extends Controller
             ->groupBy('product_id');
 
         $currentBusinessDay = BusinessDay::query()
+            ->where('store_id', $store->id)
             ->where('status', 'open')
             ->latest('opened_at')
             ->first();
         $currentShift = Shift::query()
             ->where('cashier_id', $user->id)
+            ->where('store_id', $store->id)
             ->where('status', 'open')
             ->latest('opened_at')
             ->first();
-        $latestZReading = $readings->latestZReading((int) $tenant->id);
+        $latestZReading = $readings->latestZReading((int) $tenant->id, (int) $store->id);
 
         return response()->json([
             'tenant' => $identity['tenant'],
             'entitlements' => $identity['entitlements'],
             'store_settings' => $identity['store_settings'],
+            'stores' => $stores,
             'receipt_settings' => $identity['receipt_settings'],
             'categories' => Category::query()
                 ->where('is_active', true)
@@ -131,6 +142,9 @@ class MobileBootstrapController extends Controller
             })->values(),
             'staff' => User::query()
                 ->where('is_active', true)
+                ->where(fn ($query) => $query
+                    ->where('role', 'tenant_admin')
+                    ->orWhereHas('stores', fn ($storesQuery) => $storesQuery->whereKey($store->id)))
                 ->orderBy('name')
                 ->get(['id', 'name', 'role', 'commission_rate', 'pos_pin_hash', 'pos_pin_salt', 'pos_pin_offline_hash'])
                 ->map(fn (User $staff): array => [

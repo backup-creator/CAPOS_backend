@@ -13,6 +13,7 @@ use App\Models\SaleItem;
 use App\Models\Shift;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
+use App\Models\TenantApiUsageDaily;
 use App\Models\User;
 use App\Services\PosPinService;
 use App\Support\TenantContext;
@@ -163,12 +164,22 @@ class MobileApiTest extends TestCase
 
         $this->withMobileToken($token)->postJson('/api/v1/mobile/sales/sync', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('api_limit');
+            ->assertJsonValidationErrors('sales.0');
 
         $this->assertDatabaseHas('plans', [
             'slug' => 'free',
-            'max_api_calls_per_day' => 0,
+            'max_api_calls_per_day' => 250,
         ]);
+
+        $freeTenantId = (int) Tenant::query()->where('slug', 'free-demo')->value('id');
+        TenantApiUsageDaily::updateOrCreate(
+            ['tenant_id' => $freeTenantId, 'usage_date' => today()->toDateString()],
+            ['request_count' => 250],
+        );
+        $this->withMobileToken($token)->postJson('/api/v1/mobile/sales/sync', [])
+            ->assertStatus(402)
+            ->assertJsonPath('error.limit_key', 'api_calls_per_day')
+            ->assertJsonPath('error.limit_value', 250);
 
         $premiumTenantId = (int) Tenant::query()->where('slug', 'premium-demo')->value('id');
         [$premiumCashier, $premiumShift, $premiumProduct] = app(TenantContext::class)->run(

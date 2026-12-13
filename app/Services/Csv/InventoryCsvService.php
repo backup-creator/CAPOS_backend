@@ -4,6 +4,8 @@ namespace App\Services\Csv;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Store;
+use App\Services\StoreInventoryService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -14,7 +16,7 @@ class InventoryCsvService
         'track_inventory', 'is_sc_pwd_eligible', 'variants_json', 'cost_price', 'reorder_level',
     ];
 
-    public function export(int $tenantId): string
+    public function export(int $tenantId, Store $store, StoreInventoryService $inventory): string
     {
         $rows = [$this->header()];
         $products = Product::query()
@@ -22,6 +24,7 @@ class InventoryCsvService
             ->where('tenant_id', $tenantId)
             ->orderBy('name')
             ->get();
+        $stockLevels = $inventory->stockLevelsFor($store);
         foreach ($products as $product) {
             $rows[] = [
                 $product->sku,
@@ -29,7 +32,7 @@ class InventoryCsvService
                 $product->name,
                 $product->category?->name,
                 number_format((float) $product->selling_price, 2, '.', ''),
-                number_format((float) $product->stock_qty, 2, '.', ''),
+                number_format($stockLevels[(int) $product->id] ?? 0, 2, '.', ''),
                 $product->track_inventory ? '1' : '0',
                 $product->is_sc_pwd_eligible ? '1' : '0',
                 json_encode($product->variants->map(fn ($variant): array => [
@@ -97,13 +100,18 @@ class InventoryCsvService
         return $parsed;
     }
 
-    public function commit(int $tenantId, array $rows, string $mode): array
-    {
+    public function commit(
+        int $tenantId,
+        Store $store,
+        array $rows,
+        string $mode,
+        StoreInventoryService $inventory,
+    ): array {
         if (! in_array($mode, ['FAIL_ON_DUPLICATE', 'SKIP_EXISTING', 'UPDATE_EXISTING'], true)) {
             throw new InvalidArgumentException('Invalid duplicate mode.');
         }
 
-        return DB::transaction(function () use ($tenantId, $rows, $mode): array {
+        return DB::transaction(function () use ($tenantId, $store, $rows, $mode, $inventory): array {
             $created = 0;
             $updated = 0;
             $skipped = 0;
@@ -146,7 +154,6 @@ class InventoryCsvService
                     'barcode' => $barcode ?: null,
                     'name' => $name,
                     'selling_price' => (float) $row['selling_price'],
-                    'stock_qty' => (float) $row['stock_qty'],
                     'track_inventory' => (bool) ((int) $row['track_inventory']),
                     'is_sc_pwd_eligible' => (bool) ((int) $row['is_sc_pwd_eligible']),
                     'cost_price' => (float) $row['cost_price'],
@@ -157,8 +164,12 @@ class InventoryCsvService
                     $existing->update($values);
                     $updated++;
                 } else {
-                    Product::create([...$values, 'is_active' => true]);
+                    $existing = Product::create([...$values, 'stock_qty' => 0, 'is_active' => true]);
                     $created++;
+                }
+                $stockChange = (float) $row['stock_qty'] - $inventory->stockFor($store, (int) $existing->id);
+                if ($stockChange !== 0.0) {
+                    $inventory->change($existing, $store, $stockChange);
                 }
             }
 

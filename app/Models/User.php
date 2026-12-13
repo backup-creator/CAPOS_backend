@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +18,8 @@ class User extends Authenticatable implements FilamentUser
 {
     /** @use HasFactory<UserFactory> */
     use BelongsToTenant, HasApiTokens, HasFactory, Notifiable;
+
+    private ?int $activeTenantId = null;
 
     /**
      * The attributes that are mass assignable.
@@ -66,6 +69,23 @@ class User extends Authenticatable implements FilamentUser
         ];
     }
 
+    public function getTenantIdAttribute(mixed $value): mixed
+    {
+        return $this->activeTenantId ?? $value;
+    }
+
+    public function setActiveTenantId(int $tenantId): void
+    {
+        $this->activeTenantId = $tenantId;
+    }
+
+    public function homeTenantId(): ?int
+    {
+        $tenantId = $this->getRawOriginal('tenant_id');
+
+        return $tenantId === null ? null : (int) $tenantId;
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->role === 'platform_admin' && $this->is_active;
@@ -96,5 +116,12 @@ class User extends Authenticatable implements FilamentUser
     public function shifts()
     {
         return $this->hasMany(Shift::class, 'cashier_id');
+    }
+
+    public function stores(): BelongsToMany
+    {
+        return $this->belongsToMany(Store::class, 'store_user')
+            ->withPivot('tenant_id')
+            ->withTimestamps();
     }
 }

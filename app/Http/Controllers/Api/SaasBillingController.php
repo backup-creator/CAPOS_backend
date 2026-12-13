@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\BillingInvoice;
 use App\Models\BillingPayment;
 use App\Models\Tenant;
+use App\Models\TenantStoreAddon;
 use App\Models\TenantSubscription;
+use App\Services\TenantWorkspaceService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,7 +20,7 @@ use Illuminate\Validation\ValidationException;
 
 class SaasBillingController extends Controller
 {
-    public function checkout(Request $request): JsonResponse
+    public function checkout(Request $request, TenantWorkspaceService $workspaces): JsonResponse
     {
         abort_unless($request->user()->role === 'tenant_admin', 403);
         if (config('capos.payment_mode') !== 'sandbox_simulated') {
@@ -34,7 +36,7 @@ class SaasBillingController extends Controller
             'plan_code' => ['required', 'in:cloud_standard,cloud_premium'],
             'billing_cycle' => ['required', 'in:monthly,annual'],
         ]);
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $tenant = $workspaces->rootForUser($request->user());
         $plan = config("capos_plans.{$data['plan_code']}");
         $amount = $data['billing_cycle'] === 'annual'
             ? (int) $plan['annual_price_centavos']
@@ -62,7 +64,62 @@ class SaasBillingController extends Controller
         ], 201);
     }
 
-    public function simulateCheckout(Request $request): JsonResponse
+    public function checkoutStoreAddon(Request $request, TenantWorkspaceService $workspaces): JsonResponse
+    {
+        abort_unless($request->user()->role === 'tenant_admin', 403);
+        if (config('capos.payment_mode') !== 'sandbox_simulated') {
+            return response()->json([
+                'error' => [
+                    'code' => 'PAYMENT_MODE_DISABLED',
+                    'message' => 'Simulated checkout is unavailable in the configured payment mode.',
+                ],
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'quantity' => ['required', 'integer', 'min:1', 'max:1000'],
+        ]);
+        $tenant = $workspaces->rootForUser($request->user());
+        $subscription = TenantSubscription::query()->where('tenant_id', $tenant->id)->first();
+
+        if (! $subscription
+            || $subscription->plan_code !== 'cloud_premium'
+            || ! in_array($subscription->status, ['active', 'trialing'], true)
+            || $subscription->cancel_at_period_end) {
+            throw ValidationException::withMessages([
+                'quantity' => ['Active Cloud Premium is required to add store locations.'],
+            ]);
+        }
+
+        $unitPrice = (int) config('capos_plans.cloud_premium.store_addon_monthly_price_centavos', 0);
+        abort_if($unitPrice <= 0, 503, 'Store add-on pricing is not configured.');
+
+        $invoice = BillingInvoice::create([
+            'invoice_number' => 'INV-'.mb_strtoupper(Str::random(12)),
+            'tenant_id' => $tenant->id,
+            'subscription_id' => $subscription->id,
+            'plan_code' => 'cloud_premium',
+            'billing_cycle' => 'monthly',
+            'amount_centavos' => $unitPrice * $data['quantity'],
+            'currency' => 'PHP',
+            'status' => 'open',
+            'issued_at' => now(),
+            'due_at' => now()->addDays(7),
+            'metadata_json' => [
+                'type' => 'store_addon',
+                'quantity' => $data['quantity'],
+                'unit_price_centavos' => $unitPrice,
+            ],
+        ]);
+
+        return response()->json([
+            'invoice' => $invoice,
+            'checkout_session_id' => 'sandbox_'.(string) Str::uuid(),
+            'mode' => 'sandbox_simulated',
+        ], 201);
+    }
+
+    public function simulateCheckout(Request $request, TenantWorkspaceService $workspaces): JsonResponse
     {
         abort_unless($request->user()->role === 'tenant_admin', 403);
         if (config('capos.payment_mode') !== 'sandbox_simulated') {
@@ -79,7 +136,7 @@ class SaasBillingController extends Controller
             'outcome' => ['required', 'in:succeeded,failed'],
         ]);
         $invoice = BillingInvoice::query()
-            ->where('tenant_id', $request->user()->tenant_id)
+            ->where('tenant_id', $workspaces->rootForUser($request->user())->id)
             ->findOrFail($data['invoice_id']);
         $secret = (string) config('capos.payment_webhook_secret', '');
         if ($secret === '') {
@@ -123,13 +180,13 @@ class SaasBillingController extends Controller
         ]);
     }
 
-    public function downgrade(Request $request): JsonResponse
+    public function downgrade(Request $request, TenantWorkspaceService $workspaces): JsonResponse
     {
         abort_unless($request->user()->role === 'tenant_admin', 403);
         $data = $request->validate([
             'plan_code' => ['required', 'in:starter_free,cloud_standard,cloud_premium'],
         ]);
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $tenant = $workspaces->rootForUser($request->user());
         $subscription = TenantSubscription::query()->firstOrCreate(
             ['tenant_id' => $tenant->id],
             ['plan_code' => 'starter_free', 'status' => 'active', 'billing_cycle' => 'monthly'],
@@ -156,10 +213,10 @@ class SaasBillingController extends Controller
         return response()->json(['subscription' => $subscription->fresh()]);
     }
 
-    public function cancel(Request $request): JsonResponse
+    public function cancel(Request $request, TenantWorkspaceService $workspaces): JsonResponse
     {
         abort_unless($request->user()->role === 'tenant_admin', 403);
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $tenant = $workspaces->rootForUser($request->user());
         $subscription = TenantSubscription::query()->where('tenant_id', $tenant->id)->firstOrFail();
         $subscription->update([
             'cancel_at_period_end' => true,
@@ -169,9 +226,9 @@ class SaasBillingController extends Controller
         return response()->json(['subscription' => $subscription->fresh()]);
     }
 
-    public function invoices(Request $request): JsonResponse
+    public function invoices(Request $request, TenantWorkspaceService $workspaces): JsonResponse
     {
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $tenant = $workspaces->rootForUser($request->user());
 
         return response()->json([
             'invoices' => BillingInvoice::query()->where('tenant_id', $tenant->id)
@@ -258,6 +315,14 @@ class SaasBillingController extends Controller
                 ],
             ], 409);
         }
+        if ($result === 'store_addon_unavailable') {
+            return response()->json([
+                'error' => [
+                    'code' => 'STORE_ADDON_UNAVAILABLE',
+                    'message' => 'The Cloud Premium subscription is no longer eligible for this store add-on.',
+                ],
+            ], 409);
+        }
 
         return response()->json(['already_processed' => $result === 'already_processed']);
     }
@@ -280,6 +345,28 @@ class SaasBillingController extends Controller
                 return 'invoice_already_paid';
             }
 
+            $isStoreAddon = ($invoice->metadata_json['type'] ?? null) === 'store_addon';
+            $storeAddonSubscription = null;
+            $storeAddonQuantity = 0;
+            if ($event === 'payment.succeeded' && $isStoreAddon) {
+                $storeAddonSubscription = TenantSubscription::query()
+                    ->where('tenant_id', $invoice->tenant_id)
+                    ->lockForUpdate()
+                    ->first();
+                $storeAddonQuantity = (int) ($invoice->metadata_json['quantity'] ?? 0);
+                $unitPrice = (int) ($invoice->metadata_json['unit_price_centavos'] ?? 0);
+
+                if (! $storeAddonSubscription
+                    || $storeAddonSubscription->plan_code !== 'cloud_premium'
+                    || ! in_array($storeAddonSubscription->status, ['active', 'trialing'], true)
+                    || $storeAddonSubscription->cancel_at_period_end
+                    || $storeAddonQuantity < 1
+                    || $unitPrice < 1
+                    || $invoice->amount_centavos !== $storeAddonQuantity * $unitPrice) {
+                    return 'store_addon_unavailable';
+                }
+            }
+
             if ($event === 'payment.succeeded') {
                 BillingPayment::create([
                     'invoice_id' => $invoice->id,
@@ -292,31 +379,42 @@ class SaasBillingController extends Controller
                     'payload_json' => ['event' => $event],
                 ]);
                 $invoice->update(['status' => 'paid', 'paid_at' => now()]);
-                TenantSubscription::query()->updateOrCreate(
-                    ['tenant_id' => $invoice->tenant_id],
-                    [
-                        'plan_code' => $invoice->plan_code,
-                        'billing_cycle' => $invoice->billing_cycle,
-                        'status' => 'active',
-                        'trial_ends_at' => null,
-                        'current_period_start' => now(),
-                        'current_period_end' => $invoice->billing_cycle === 'annual'
-                            ? now()->addYear()
-                            : now()->addMonth(),
-                        'grace_period_ends_at' => null,
-                        'cancel_at_period_end' => false,
-                        'cancelled_at' => null,
-                    ],
-                );
-                Tenant::query()
-                    ->whereKey($invoice->tenant_id)
-                    ->where('status', 'suspended')
-                    ->where('suspension_reason', 'Subscription grace period expired.')
-                    ->update([
-                        'status' => 'active',
-                        'suspended_at' => null,
-                        'suspension_reason' => null,
+                if ($isStoreAddon) {
+                    TenantStoreAddon::create([
+                        'tenant_id' => $invoice->tenant_id,
+                        'subscription_id' => $storeAddonSubscription->id,
+                        'invoice_id' => $invoice->id,
+                        'quantity' => $storeAddonQuantity,
+                        'starts_at' => now(),
+                        'ends_at' => now()->addMonth(),
                     ]);
+                } else {
+                    TenantSubscription::query()->updateOrCreate(
+                        ['tenant_id' => $invoice->tenant_id],
+                        [
+                            'plan_code' => $invoice->plan_code,
+                            'billing_cycle' => $invoice->billing_cycle,
+                            'status' => 'active',
+                            'trial_ends_at' => null,
+                            'current_period_start' => now(),
+                            'current_period_end' => $invoice->billing_cycle === 'annual'
+                                ? now()->addYear()
+                                : now()->addMonth(),
+                            'grace_period_ends_at' => null,
+                            'cancel_at_period_end' => false,
+                            'cancelled_at' => null,
+                        ],
+                    );
+                    Tenant::query()
+                        ->whereKey($invoice->tenant_id)
+                        ->where('status', 'suspended')
+                        ->where('suspension_reason', 'Subscription grace period expired.')
+                        ->update([
+                            'status' => 'active',
+                            'suspended_at' => null,
+                            'suspension_reason' => null,
+                        ]);
+                }
             } elseif ($event === 'payment.failed') {
                 BillingPayment::create([
                     'invoice_id' => $invoice->id,
@@ -328,10 +426,12 @@ class SaasBillingController extends Controller
                     'payload_json' => ['event' => $event],
                 ]);
                 $invoice->update(['status' => 'failed']);
-                TenantSubscription::query()->where('tenant_id', $invoice->tenant_id)->update([
-                    'status' => 'past_due',
-                    'grace_period_ends_at' => now()->addDays(7),
-                ]);
+                if (! $isStoreAddon) {
+                    TenantSubscription::query()->where('tenant_id', $invoice->tenant_id)->update([
+                        'status' => 'past_due',
+                        'grace_period_ends_at' => now()->addDays(7),
+                    ]);
+                }
             } else {
                 throw ValidationException::withMessages([
                     'event' => ['Unsupported simulated payment event.'],

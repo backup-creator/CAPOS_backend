@@ -113,24 +113,29 @@ class BusinessDayReadingService
         $businessDay->load('shifts');
         $totals = $this->businessDayTotals($businessDay);
         $tenantId = (int) $businessDay->tenant_id;
+        $storeId = (int) $businessDay->store_id;
         $businessDate = $businessDay->business_date->toDateString();
         $previousBusinessDay = BusinessDay::query()
             ->where('tenant_id', $tenantId)
+            ->where('store_id', $storeId)
             ->where('status', 'closed')
             ->whereNotNull('z_reading_number')
             ->whereDate('business_date', '<', $businessDate)
             ->orderByDesc('z_reading_number')
             ->first(['z_reading_number', 'cumulative_grand_total']);
-        $previousArchivedReading = $this->archivedZReadings($tenantId)
+        $previousArchivedReading = $this->archivedZReadings($tenantId, $storeId)
             ->first(fn (array $reading): bool => substr((string) $reading['business_date'], 0, 10) < $businessDate);
         $previousCumulative = (float) ($previousArchivedReading
             && (! $previousBusinessDay
                 || (int) $previousArchivedReading['z_reading_number'] > (int) $previousBusinessDay->z_reading_number)
             ? $previousArchivedReading['cumulative_grand_total']
             : ($previousBusinessDay?->cumulative_grand_total ?? 0));
-        $latestArchivedZReading = $this->archivedZReadings($tenantId, 1)->first();
+        $latestArchivedZReading = $this->archivedZReadings($tenantId, $storeId, 1)->first();
         $highestZReading = max(
-            (int) BusinessDay::query()->where('tenant_id', $tenantId)->max('z_reading_number'),
+            (int) BusinessDay::query()
+                ->where('tenant_id', $tenantId)
+                ->where('store_id', $storeId)
+                ->max('z_reading_number'),
             (int) ($latestArchivedZReading['z_reading_number'] ?? 0),
         );
         $nextZReading = $highestZReading + 1;
@@ -149,15 +154,16 @@ class BusinessDayReadingService
         ];
     }
 
-    public function latestZReading(int $tenantId): ?array
+    public function latestZReading(int $tenantId, int $storeId): ?array
     {
         $latestClosedReading = BusinessDay::query()
             ->where('tenant_id', $tenantId)
+            ->where('store_id', $storeId)
             ->where('status', 'closed')
             ->whereNotNull('z_reading_number')
             ->orderByDesc('z_reading_number')
             ->first();
-        $latestArchivedReading = $this->archivedZReadings($tenantId, 1)->first();
+        $latestArchivedReading = $this->archivedZReadings($tenantId, $storeId, 1)->first();
 
         if ($latestArchivedReading
             && (! $latestClosedReading
@@ -177,38 +183,52 @@ class BusinessDayReadingService
         ];
     }
 
-    public function archivedZReadings(int $tenantId, ?int $limit = null): Collection
+    public function archivedZReadings(int $tenantId, int $storeId, ?int $limit = null): Collection
     {
-        $query = DB::table('tenant_audit_logs')
+        $businessDayIds = BusinessDay::query()
+            ->where('tenant_id', $tenantId)
+            ->where('store_id', $storeId)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id);
+
+        return DB::table('tenant_audit_logs')
             ->where('tenant_id', $tenantId)
             ->where('action', 'business_day.reopened')
-            ->orderByDesc('id');
+            ->orderByDesc('id')
+            ->get(['metadata'])
+            ->map(function (object $entry): array {
+                $metadata = json_decode((string) $entry->metadata, true, 512, JSON_THROW_ON_ERROR);
+                if (! is_array($metadata)) {
+                    throw new UnexpectedValueException('A business-day reopen audit entry has invalid metadata.');
+                }
 
-        if ($limit !== null) {
-            $query->limit($limit);
-        }
+                return $metadata;
+            })
+            ->filter(fn (array $metadata): bool => $businessDayIds->contains((int) ($metadata['business_day_id'] ?? 0)))
+            ->map(function (array $metadata): array {
+                if (! is_array($metadata['reading_snapshot'] ?? null)) {
+                    throw new UnexpectedValueException('A business-day reopen audit entry is missing its reading snapshot.');
+                }
 
-        return $query->get(['metadata'])->map(function (object $entry): array {
-            $metadata = json_decode((string) $entry->metadata, true, 512, JSON_THROW_ON_ERROR);
-            if (! is_array($metadata['reading_snapshot'] ?? null)) {
-                throw new UnexpectedValueException('A business-day reopen audit entry is missing its reading snapshot.');
-            }
-
-            return [
-                ...$metadata['reading_snapshot'],
-                'business_day_id' => $metadata['business_day_id'],
-                'reopen_reason' => $metadata['reason'],
-                'reopened_by' => $metadata['reopened_by'],
-                'reopened_at' => $metadata['reopened_at'],
-            ];
-        })->values();
+                return [
+                    ...$metadata['reading_snapshot'],
+                    'business_day_id' => $metadata['business_day_id'],
+                    'reopen_reason' => $metadata['reason'],
+                    'reopened_by' => $metadata['reopened_by'],
+                    'reopened_at' => $metadata['reopened_at'],
+                ];
+            })
+            ->when($limit !== null, fn (Collection $readings): Collection => $readings->take($limit))
+            ->values();
     }
 
     public function readingPayload(BusinessDay $businessDay, array $totals): array
     {
+        $businessDay->loadMissing('store:id,store_uuid');
+
         return [
             ...$businessDay->only([
-                'id', 'business_date', 'z_reading_number', 'status', 'opened_at', 'closed_at',
+                'id', 'store_id', 'business_date', 'z_reading_number', 'status', 'opened_at', 'closed_at',
                 'opening_float_total', 'gross_sales', 'discounts_total', 'loyalty_discounts_total',
                 'net_sales', 'cash_total', 'gcash_total', 'maya_total', 'expected_cash_total',
                 'actual_cash_total', 'cash_variance_total', 'transactions_count', 'voided_count',
@@ -216,6 +236,7 @@ class BusinessDayReadingService
                 'vat_amount_total', 'vat_exempt_sales_total', 'zero_rated_sales_total', 'senior_pwd_discount_total',
                 'first_receipt_no', 'last_receipt_no', 'cumulative_grand_total', 'notes',
             ]),
+            'store_uuid' => $businessDay->store?->store_uuid,
             'live_totals' => $totals,
         ];
     }

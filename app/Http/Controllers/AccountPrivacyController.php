@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\TenantAuditLogger;
+use App\Services\TenantWorkspaceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -14,27 +15,29 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AccountPrivacyController extends Controller
 {
-    public function export(Request $request): StreamedResponse
+    public function export(Request $request, TenantWorkspaceService $workspaces): StreamedResponse
     {
         $format = $request->validate(['format' => ['nullable', 'in:json,csv']])['format'] ?? 'json';
-        $tenantId = (int) $request->user()->tenant_id;
+        $tenant = $workspaces->rootForUser($request->user());
+        $tenantIds = $workspaces->tenantIdsForAccount($tenant);
         $datasets = [
-            'tenant' => Tenant::query()->findOrFail($tenantId)->only(['uuid', 'name', 'store_mode', 'created_at']),
-            'users' => User::query()->get(['id', 'name', 'email', 'role', 'is_active', 'created_at']),
-            'store_settings' => DB::table('store_settings')->where('tenant_id', $tenantId)->get(),
-            'categories' => DB::table('categories')->where('tenant_id', $tenantId)->whereNull('deleted_at')->get(),
-            'products' => DB::table('products')->where('tenant_id', $tenantId)->whereNull('deleted_at')->get(),
-            'product_variants' => DB::table('product_variants')->where('tenant_id', $tenantId)->get(),
-            'modifiers' => DB::table('modifiers')->where('tenant_id', $tenantId)->get(),
-            'shifts' => DB::table('shifts')->where('tenant_id', $tenantId)->get(),
-            'cash_movements' => DB::table('cash_movements')->where('tenant_id', $tenantId)->get(),
-            'sales' => DB::table('sales')->where('tenant_id', $tenantId)->get(),
-            'sale_items' => DB::table('sale_items')->where('tenant_id', $tenantId)->get(),
-            'payments' => DB::table('payments')->where('tenant_id', $tenantId)->get(),
-            'inventory_logs' => DB::table('inventory_logs')->where('tenant_id', $tenantId)->get(),
-            'customers' => DB::table('customers')->where('tenant_id', $tenantId)->get(),
-            'loyalty_programs' => DB::table('loyalty_programs')->where('tenant_id', $tenantId)->get(),
-            'loyalty_transactions' => DB::table('loyalty_transactions')->where('tenant_id', $tenantId)->get(),
+            'tenant' => $tenant->only(['uuid', 'name', 'store_mode', 'created_at']),
+            'workspaces' => Tenant::query()->whereIn('id', $tenantIds)->get(['uuid', 'name', 'store_mode', 'created_at']),
+            'users' => User::withoutGlobalScopes()->whereIn('tenant_id', $tenantIds)->get(['id', 'name', 'email', 'role', 'is_active', 'created_at']),
+            'store_settings' => DB::table('store_settings')->whereIn('tenant_id', $tenantIds)->get(),
+            'categories' => DB::table('categories')->whereIn('tenant_id', $tenantIds)->whereNull('deleted_at')->get(),
+            'products' => DB::table('products')->whereIn('tenant_id', $tenantIds)->whereNull('deleted_at')->get(),
+            'product_variants' => DB::table('product_variants')->whereIn('tenant_id', $tenantIds)->get(),
+            'modifiers' => DB::table('modifiers')->whereIn('tenant_id', $tenantIds)->get(),
+            'shifts' => DB::table('shifts')->whereIn('tenant_id', $tenantIds)->get(),
+            'cash_movements' => DB::table('cash_movements')->whereIn('tenant_id', $tenantIds)->get(),
+            'sales' => DB::table('sales')->whereIn('tenant_id', $tenantIds)->get(),
+            'sale_items' => DB::table('sale_items')->whereIn('tenant_id', $tenantIds)->get(),
+            'payments' => DB::table('payments')->whereIn('tenant_id', $tenantIds)->get(),
+            'inventory_logs' => DB::table('inventory_logs')->whereIn('tenant_id', $tenantIds)->get(),
+            'customers' => DB::table('customers')->whereIn('tenant_id', $tenantIds)->get(),
+            'loyalty_programs' => DB::table('loyalty_programs')->whereIn('tenant_id', $tenantIds)->get(),
+            'loyalty_transactions' => DB::table('loyalty_transactions')->whereIn('tenant_id', $tenantIds)->get(),
         ];
 
         if ($format === 'json') {
@@ -61,21 +64,25 @@ class AccountPrivacyController extends Controller
         }, 'workspace-data-export.csv', ['Content-Type' => 'text/csv; charset=utf-8']);
     }
 
-    public function destroy(Request $request, TenantAuditLogger $audit): RedirectResponse
-    {
+    public function destroy(
+        Request $request,
+        TenantAuditLogger $audit,
+        TenantWorkspaceService $workspaces,
+    ): RedirectResponse {
         $data = $request->validate([
             'password' => ['required', 'string'],
             'confirmation' => ['required', 'in:DELETE'],
         ]);
         abort_unless(Hash::check($data['password'], $request->user()->password), 403, 'Password confirmation failed.');
 
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
-        DB::transaction(function () use ($tenant): void {
-            $tenant->update([
+        $tenant = $workspaces->rootForUser($request->user());
+        $tenantIds = $workspaces->tenantIdsForAccount($tenant);
+        DB::transaction(function () use ($tenantIds): void {
+            Tenant::query()->whereIn('id', $tenantIds)->update([
                 'status' => 'pending_deletion',
                 'deletion_requested_at' => now(),
             ]);
-            User::withoutGlobalScopes()->where('tenant_id', $tenant->id)->each(
+            User::withoutGlobalScopes()->whereIn('tenant_id', $tenantIds)->each(
                 fn (User $user) => $user->tokens()->delete(),
             );
         });

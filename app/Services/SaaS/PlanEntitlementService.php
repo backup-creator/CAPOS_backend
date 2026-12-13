@@ -6,19 +6,23 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
+use App\Models\TenantStoreAddon;
 use App\Models\TenantSubscription;
+use App\Models\User;
+use App\Services\TenantWorkspaceService;
 use Illuminate\Support\Facades\DB;
 
 class PlanEntitlementService
 {
     public function planCode(Tenant $tenant): string
     {
-        $subscription = TenantSubscription::query()->where('tenant_id', $tenant->id)->first();
+        $account = app(TenantWorkspaceService::class)->rootForTenant($tenant);
+        $subscription = TenantSubscription::query()->where('tenant_id', $account->id)->first();
         if ($subscription) {
             return $subscription->plan_code;
         }
 
-        $legacy = $tenant->subscriptions()->with('plan')->latest('id')->first();
+        $legacy = $account->subscriptions()->with('plan')->latest('id')->first();
         if (! $legacy?->plan) {
             return 'starter_free';
         }
@@ -42,25 +46,49 @@ class PlanEntitlementService
 
     public function subscription(Tenant $tenant): ?TenantSubscription
     {
-        return TenantSubscription::query()->where('tenant_id', $tenant->id)->first();
+        $account = app(TenantWorkspaceService::class)->rootForTenant($tenant);
+
+        return TenantSubscription::query()->where('tenant_id', $account->id)->first();
+    }
+
+    public function effectiveLimit(Tenant $tenant, string $limitKey): ?int
+    {
+        $plan = $this->plan($tenant);
+        $limit = $plan['limits'][$limitKey] ?? null;
+        if ($limit === null || $limitKey !== 'max_stores' || $plan['code'] !== 'cloud_premium') {
+            return $limit;
+        }
+
+        $account = app(TenantWorkspaceService::class)->rootForTenant($tenant);
+        $additionalStores = TenantStoreAddon::query()
+            ->where('tenant_id', $account->id)
+            ->where('starts_at', '<=', now())
+            ->where('ends_at', '>', now())
+            ->sum('quantity');
+
+        return $limit + (int) $additionalStores;
     }
 
     public function usage(Tenant $tenant): array
     {
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
         $daily = TenantApiUsageDaily::query()
-            ->where('tenant_id', $tenant->id)
+            ->whereIn('tenant_id', $tenantIds)
             ->whereDate('usage_date', today())
-            ->value('request_count') ?? 0;
+            ->sum('request_count');
 
         return [
-            'stores' => Store::query()->where('tenant_id', $tenant->id)->count(),
-            'users' => $tenant->users()->count(),
-            'active_skus' => Product::query()
-                ->where('tenant_id', $tenant->id)
+            'stores' => Store::query()->whereIn('tenant_id', $tenantIds)->count(),
+            'workspaces' => count($tenantIds),
+            'users' => User::withoutGlobalScopes()->whereIn('tenant_id', $tenantIds)->count(),
+            'active_skus' => Product::withoutGlobalScopes()
+                ->whereIn('tenant_id', $tenantIds)
                 ->where('is_active', true)
                 ->count(),
             'api_calls_today' => (int) $daily,
-            'storage_mb' => (int) ceil($tenant->storage_used_bytes / (1024 * 1024)),
+            'storage_mb' => (int) ceil(
+                Tenant::withTrashed()->whereIn('id', $tenantIds)->sum('storage_used_bytes') / (1024 * 1024),
+            ),
         ];
     }
 
@@ -86,6 +114,7 @@ class PlanEntitlementService
         $usage = $this->usage($tenant);
         $limitMap = [
             'max_stores' => $usage['stores'],
+            'max_workspaces' => $usage['workspaces'],
             'max_users' => $usage['users'],
             'max_skus' => $usage['active_skus'],
             'api_calls_per_day' => $usage['api_calls_today'],
@@ -96,15 +125,24 @@ class PlanEntitlementService
         }
 
         $current = $limitMap[$limitKey];
-        $limit = $plan['limits'][$limitKey] ?? null;
+        $limit = $this->effectiveLimit($tenant, $limitKey);
         if ($limit !== null && $current + $additional > $limit) {
-            return $this->upgradeEnvelope(
+            $violation = $this->upgradeEnvelope(
                 $tenant,
                 'PLAN_LIMIT_EXCEEDED',
                 $limitKey,
                 $current + $additional,
                 $limit,
             );
+
+            if ($limitKey === 'max_stores' && $plan['code'] === 'cloud_premium') {
+                $monthlyPrice = (int) config('capos_plans.cloud_premium.store_addon_monthly_price_centavos', 0);
+                $violation['error']['message'] = 'Cloud Premium includes '.$plan['limits']['max_stores']
+                    .' locations. Additional locations cost PHP '.number_format($monthlyPrice / 100, 2).' per month.';
+                $violation['error']['upgrade_url'] = '/billing';
+            }
+
+            return $violation;
         }
 
         return null;
@@ -161,7 +199,7 @@ class PlanEntitlementService
     private function recommendedPlan(string $currentPlan, string $limitKey): string
     {
         if ($currentPlan !== 'starter_free'
-            || in_array($limitKey, ['max_stores', 'multi_branch', 'scheduled_exports'], true)) {
+            || in_array($limitKey, ['max_stores', 'max_workspaces', 'multi_branch', 'scheduled_exports'], true)) {
             return 'cloud_premium';
         }
 

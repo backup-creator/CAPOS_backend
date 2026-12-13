@@ -13,13 +13,8 @@ class CloudHqWebController extends Controller
 {
     public function reports(Request $request): Response
     {
-        $stores = Store::query()
-            ->where('tenant_id', $request->user()->tenant_id)
-            ->orderBy('name')
-            ->get(['id', 'tenant_id', 'store_uuid', 'name']);
-
         return Inertia::render('cloud-hq/Reports', [
-            'stores' => $stores,
+            'canViewPortfolio' => $request->user()->role === 'tenant_admin',
         ]);
     }
 

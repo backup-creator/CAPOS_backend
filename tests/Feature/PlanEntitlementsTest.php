@@ -1,14 +1,57 @@
 <?php
 
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\SaaS\PlanEntitlementService;
 use App\Support\TenantContext;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Str;
+
+beforeEach(function () {
+    $this->seed(DatabaseSeeder::class);
+});
+
+test('legacy and current plan tables are seeded from configured plan definitions', function () {
+    $legacySlugs = [
+        'starter_free' => 'free',
+        'cloud_standard' => 'standard',
+        'cloud_premium' => 'premium',
+    ];
+
+    foreach (config('capos_plans') as $code => $definition) {
+        $limits = $definition['limits'];
+        $features = $definition['features'];
+        $legacyPlan = Plan::query()->where('slug', $legacySlugs[$code])->firstOrFail();
+        $currentPlan = SubscriptionPlan::query()->where('code', $code)->firstOrFail();
+
+        expect((int) round((float) $legacyPlan->monthly_price * 100))
+            ->toBe($definition['monthly_price_centavos'])
+            ->and((int) round((float) $legacyPlan->annual_price * 100))
+            ->toBe($definition['annual_price_centavos'])
+            ->and($legacyPlan->max_users)
+            ->toBe($limits['max_users'])
+            ->and($legacyPlan->max_records_per_month)
+            ->toBe($limits['max_records_per_month'])
+            ->and($legacyPlan->max_api_calls_per_day)
+            ->toBe($limits['api_calls_per_day'])
+            ->and($legacyPlan->reports_level)
+            ->toBe($features['cloud_hq_reports'] ? 'full' : 'basic')
+            ->and($legacyPlan->limits_json['modules'])
+            ->toBe($limits['modules'])
+            ->and($currentPlan->monthly_price_centavos)
+            ->toBe($definition['monthly_price_centavos'])
+            ->and($currentPlan->features_json)
+            ->toBe($features)
+            ->and($currentPlan->limits_json)
+            ->toBe($limits);
+    }
+});
 
 test('returns 402 at starter limits and dynamically unlocks skus, users, and stores after upgrades', function () {
     $tenant = Tenant::query()->where('slug', 'free-demo')->firstOrFail();
@@ -19,7 +62,7 @@ test('returns 402 at starter limits and dynamically unlocks skus, users, and sto
         ->where('tenant_id', $tenant->id)
         ->where('is_active', true)
         ->count();
-    app(TenantContext::class)->run((int) $tenant->id, function () use ($existingProducts, $tenant): void {
+    app(TenantContext::class)->run((int) $tenant->id, function () use ($existingProducts): void {
         for ($index = $existingProducts; $index < 15; $index++) {
             Product::create([
                 'name' => 'Starter SKU '.$index,
@@ -39,12 +82,6 @@ test('returns 402 at starter limits and dynamically unlocks skus, users, and sto
             'password' => 'StrongPassword123!',
             'role' => 'tenant_user',
             'is_active' => true,
-        ]);
-        Store::create([
-            'tenant_id' => $tenant->id,
-            'store_uuid' => (string) Str::uuid(),
-            'name' => 'Starter Primary Store',
-            'tax_regime' => 'NON_VAT',
         ]);
     });
 
@@ -150,7 +187,7 @@ test('returns 403 for locked features and unlocks reports and CSV exports on clo
     $admin = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
     $subscription = TenantSubscription::query()->where('tenant_id', $tenant->id)->firstOrFail();
     $subscription->update(['plan_code' => 'starter_free', 'status' => 'active']);
-    Store::create([
+    $store = Store::create([
         'tenant_id' => $tenant->id,
         'store_uuid' => (string) Str::uuid(),
         'name' => 'Feature Test Store',
@@ -171,5 +208,5 @@ test('returns 403 for locked features and unlocks reports and CSV exports on clo
 
     $subscription->update(['plan_code' => 'cloud_standard']);
     $this->withToken($token)->getJson('/api/reports/cloud-hq')->assertOk();
-    $this->withToken($token)->get('/api/csv/inventory/export')->assertOk();
+    $this->withToken($token)->get('/api/csv/inventory/export?store_uuid='.$store->store_uuid)->assertOk();
 });

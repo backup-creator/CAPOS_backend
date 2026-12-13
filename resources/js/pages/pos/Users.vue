@@ -3,15 +3,16 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
-type User = { id: number; name: string; email: string; role: string; is_active: boolean; commission_rate: string; created_at: string };
-const props = defineProps<{ users: User[]; enabledModules: string[] }>();
+type StoreOption = { id: number; store_uuid: string; name: string };
+type User = { id: number; name: string; email: string; role: string; is_active: boolean; commission_rate: string; created_at: string; store_uuids: string[]; store_names: string[] };
+const props = defineProps<{ users: User[]; stores: StoreOption[]; enabledModules: string[] }>();
 const hasService = props.enabledModules.includes('service');
 const editing = ref<number | null>(null);
 
-const form = useForm<{ name: string; email: string; role: string; password: string; pin: string; clear_pin: boolean; pos_pin: string; clear_pos_pin: boolean; is_active: boolean; commission_rate: number }>({ name: '', email: '', role: 'tenant_user', password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: true, commission_rate: 0 });
+const form = useForm<{ name: string; email: string; role: string; password: string; pin: string; clear_pin: boolean; pos_pin: string; clear_pos_pin: boolean; is_active: boolean; commission_rate: number; store_uuids: string[] }>({ name: '', email: '', role: 'tenant_user', password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: true, commission_rate: 0, store_uuids: [] });
 function edit(user: User) {
     editing.value = user.id;
-    form.defaults({ name: user.name, email: user.email, role: user.role, password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: user.is_active, commission_rate: Number(user.commission_rate) }).reset();
+    form.defaults({ name: user.name, email: user.email, role: user.role, password: '', pin: '', clear_pin: false, pos_pin: '', clear_pos_pin: false, is_active: user.is_active, commission_rate: Number(user.commission_rate), store_uuids: [...user.store_uuids] }).reset();
 }
 function submit() {
     const options = { onSuccess: () => { form.reset(); editing.value = null; } };
@@ -22,7 +23,7 @@ function submit() {
     }
 }
 function toggle(user: User) {
-    router.put(`/users/${user.id}`, { name: user.name, email: user.email, role: user.role, is_active: !user.is_active });
+    router.put(`/users/${user.id}`, { name: user.name, email: user.email, role: user.role, is_active: !user.is_active, store_uuids: user.store_uuids });
 }
 </script>
 
@@ -37,6 +38,15 @@ function toggle(user: User) {
                     <label class="grid gap-1 text-sm">Full name<input v-model="form.name" autocomplete="name" required class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Email<input v-model="form.email" type="email" autocomplete="username" required class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Role<select v-model="form.role" class="rounded-md border bg-background px-3 py-2"><option value="tenant_admin">Owner</option><option value="manager">Manager</option><option value="tenant_user">Staff</option></select></label>
+                    <fieldset v-if="form.role !== 'tenant_admin'" class="grid gap-2 text-sm">
+                        <legend class="font-medium">Branch access</legend>
+                        <label v-for="store in stores" :key="store.store_uuid" class="flex items-center gap-2">
+                            <input v-model="form.store_uuids" type="checkbox" :value="store.store_uuid">
+                            {{ store.name }}
+                        </label>
+                        <span v-if="form.errors.store_uuids" class="text-xs text-destructive">{{ form.errors.store_uuids }}</span>
+                    </fieldset>
+                    <p v-else class="text-xs text-muted-foreground">Owners can access all branches.</p>
                     <label v-if="hasService" class="grid gap-1 text-sm">Commission rate (%)<input v-model.number="form.commission_rate" type="number" min="0" max="100" step="0.01" class="rounded-md border bg-background px-3 py-2"><span class="text-xs text-muted-foreground">Snapshotted when a sale is synced.</span></label>
                     <label class="grid gap-1 text-sm">{{ editing ? 'New password (optional)' : 'Password' }}<input v-model="form.password" type="password" :required="!editing" minlength="8" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Manager PIN for void approvals (optional)<input v-model="form.pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="new-password" class="rounded-md border bg-background px-3 py-2"></label>

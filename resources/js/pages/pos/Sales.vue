@@ -26,6 +26,7 @@ type Sale = {
     inventory_restored: boolean | null; voided_on_prior_shift: boolean;
 };
 type StaffSummary = { staff_id: number; name: string; jobs: number; sales_total: number; commission_total: number };
+type StoreOption = { store_uuid: string; name: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
 type ReceiptSettings = {
     store_name: string; store_address: string | null; contact_number: string | null; store_mode: string;
@@ -35,7 +36,9 @@ type ReceiptSettings = {
 };
 const props = defineProps<{
     sales: Page<Sale>;
-    filters: { from?: string; to?: string; status?: string };
+    filters: { store_uuid?: string; from?: string; to?: string; status?: string };
+    stores: StoreOption[];
+    selectedStoreUuid: string;
     reportsLevel: string;
     enabledModules: string[];
     staffBreakdown: StaffSummary[];
@@ -47,15 +50,24 @@ const page = usePage<{ auth: { user: { id: number; role: string } } }>();
 const from = ref(props.filters.from || '');
 const to = ref(props.filters.to || '');
 const status = ref(props.filters.status || '');
+const selectedStoreUuid = ref(props.selectedStoreUuid);
 const selected = ref<Sale | null>(null);
 const receiptSale = ref<Sale | null>(null);
 const receiptOpen = ref(false);
 const receiptActionError = ref('');
 const receiptReprintedAt = ref<string | null>(null);
 const voidForm = useForm({ manager_pin: '', void_reason: '', inventory_restored: true });
-function filterSales() { router.get('/sales', { from: from.value, to: to.value, status: status.value }, { preserveState: true, replace: true }); }
+function filterSales() {
+    router.get('/sales', {
+        store_uuid: selectedStoreUuid.value,
+        from: from.value,
+        to: to.value,
+        status: status.value,
+    }, { preserveState: true, replace: true });
+}
 function downloadSalesCsv() {
     const params = new URLSearchParams();
+    params.set('store_uuid', selectedStoreUuid.value);
     if (from.value) params.set('from', from.value);
     if (to.value) params.set('to', to.value);
     window.location.href = `/api/csv/sales/export${params.size ? `?${params}` : ''}`;
@@ -124,7 +136,12 @@ function voidSale() {
                 </div>
             </section>
             <section class="space-y-4 rounded-xl border bg-card p-5">
-                <form class="grid gap-3 sm:grid-cols-4" @submit.prevent="filterSales">
+                <form class="grid gap-3 sm:grid-cols-5" @submit.prevent="filterSales">
+                    <label class="grid gap-1 text-sm">Branch
+                        <select v-model="selectedStoreUuid" class="rounded-md border bg-background px-3 py-2">
+                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                        </select>
+                    </label>
                     <label class="grid gap-1 text-sm">From<input v-model="from" type="date" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">To<input v-model="to" type="date" class="rounded-md border bg-background px-3 py-2"></label>
                     <label class="grid gap-1 text-sm">Status<select v-model="status" class="rounded-md border bg-background px-3 py-2"><option value="">All statuses</option><option value="completed">Completed</option><option value="voided">Voided</option></select></label>

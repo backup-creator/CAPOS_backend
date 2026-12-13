@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\PosPinService;
@@ -65,6 +66,8 @@ class MobileAdminBridgeTest extends TestCase
             'is_active' => true,
             ...app(PosPinService::class)->pinAttributesFor('4321'),
         ]);
+        $store = Store::query()->where('tenant_id', $tenantId)->firstOrFail();
+        $manager->stores()->attach($store->id, ['tenant_id' => $tenantId]);
         $token = $this->mobileToken($owner);
 
         $response = $this->withToken($token)->postJson('/api/v1/mobile/admin-bridge-token', [

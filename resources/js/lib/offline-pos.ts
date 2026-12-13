@@ -1,7 +1,9 @@
 const databases = new Map<string, Promise<IDBDatabase>>();
 
-function openDatabase(userId: number): Promise<IDBDatabase> {
-    const name = `ca-pos-offline-${userId}`;
+function openDatabase(userId: number, storeUuid?: string): Promise<IDBDatabase> {
+    const name = storeUuid
+        ? `ca-pos-offline-${userId}-${storeUuid}`
+        : `ca-pos-offline-${userId}`;
     const existing = databases.get(name);
     if (existing) return existing;
 
@@ -31,8 +33,8 @@ function transactionComplete(transaction: IDBTransaction): Promise<void> {
     });
 }
 
-export async function loadOfflinePosState<T>(userId: number): Promise<T | null> {
-    const database = await openDatabase(userId);
+async function readState<T>(userId: number, storeUuid?: string): Promise<T | null> {
+    const database = await openDatabase(userId, storeUuid);
     const transaction = database.transaction('pos-state', 'readonly');
     const completion = transactionComplete(transaction);
     const request = transaction.objectStore('pos-state').get('state');
@@ -44,8 +46,24 @@ export async function loadOfflinePosState<T>(userId: number): Promise<T | null> 
     return value;
 }
 
-export async function saveOfflinePosState<T>(userId: number, state: T): Promise<void> {
-    const database = await openDatabase(userId);
+export async function loadOfflinePosState<T>(
+    userId: number,
+    storeUuid: string,
+    migrateLegacyState: boolean,
+): Promise<T | null> {
+    const state = await readState<T>(userId, storeUuid);
+    if (state !== null || !migrateLegacyState) return state;
+
+    const legacyState = await readState<T>(userId);
+    if (legacyState !== null) {
+        await saveOfflinePosState(userId, storeUuid, legacyState);
+    }
+
+    return legacyState;
+}
+
+export async function saveOfflinePosState<T>(userId: number, storeUuid: string, state: T): Promise<void> {
+    const database = await openDatabase(userId, storeUuid);
     const transaction = database.transaction('pos-state', 'readwrite');
     const completion = transactionComplete(transaction);
     transaction.objectStore('pos-state').put(state, 'state');

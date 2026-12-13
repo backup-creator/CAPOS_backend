@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\DrawerMovement;
 use App\Models\Shift;
-use App\Models\Store;
+use App\Services\StoreAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class MobilePettyCashController extends Controller
 {
-    public function sync(Request $request): JsonResponse
+    public function sync(Request $request, StoreAccessService $storeAccess): JsonResponse
     {
         $data = $request->validate([
             'movements' => ['required', 'array', 'min:1'],
@@ -30,10 +30,9 @@ class MobilePettyCashController extends Controller
         $results = [];
         foreach ($data['movements'] as $payload) {
             try {
-                $result = DB::transaction(function () use ($request, $payload): array {
-                    $store = Store::query()
+                $result = DB::transaction(function () use ($request, $payload, $storeAccess): array {
+                    $store = $storeAccess->storesFor($request->user())
                         ->where('store_uuid', $payload['store_uuid'])
-                        ->where('tenant_id', $request->user()->tenant_id)
                         ->first();
                     if (! $store) {
                         throw new \DomainException('FORBIDDEN_STORE_MISMATCH');

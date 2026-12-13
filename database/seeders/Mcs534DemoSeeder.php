@@ -68,7 +68,7 @@ class Mcs534DemoSeeder extends Seeder
                             'is_active' => true,
                         ],
                     );
-                    User::updateOrCreate(
+                    $staff = User::updateOrCreate(
                         ['email' => $definition['staff_email']],
                         [
                             'tenant_id' => $tenant->id,
@@ -92,6 +92,11 @@ class Mcs534DemoSeeder extends Seeder
                             'name' => $storeName,
                         ])->save();
                         $stores[] = $store;
+                    }
+                    foreach ($stores as $store) {
+                        $staff->stores()->syncWithoutDetaching([
+                            $store->id => ['tenant_id' => $tenant->id],
+                        ]);
                     }
 
                     $subscription = TenantSubscription::updateOrCreate(
@@ -141,16 +146,22 @@ class Mcs534DemoSeeder extends Seeder
                         $this->seedInvoice($tenant, $subscription);
                     }
 
-                    $businessDay = BusinessDay::firstOrCreate(
-                        ['business_date' => today()->toDateString()],
-                        [
-                            'status' => 'open',
-                            'opened_by' => $admin->id,
-                            'opened_at' => now(),
-                        ],
-                    );
-
+                    $businessDate = today()->toDateString();
                     foreach ($stores as $index => $store) {
+                        $businessDay = BusinessDay::query()
+                            ->where('store_id', $store->id)
+                            ->whereDate('business_date', $businessDate)
+                            ->first();
+                        if ($businessDay === null) {
+                            $businessDay = BusinessDay::create([
+                                'store_id' => $store->id,
+                                'business_date' => $businessDate,
+                                'status' => 'open',
+                                'opened_by' => $admin->id,
+                                'opened_at' => now(),
+                            ]);
+                        }
+
                         $product = $products[$index % count($products)];
                         $this->seedSale($tenant, $admin, $store, $businessDay, $product, $index + 1);
                     }

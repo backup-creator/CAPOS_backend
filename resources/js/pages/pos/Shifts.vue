@@ -4,21 +4,37 @@ import { Head, router } from '@inertiajs/vue3';
 import { reactive } from 'vue';
 
 type Shift = { id: number; uuid: string; cashier: { name: string }; opened_at: string; closed_at: string | null; opening_cash: string; total_cash_sales: string; total_ewallet_sales: string; total_cash_in: string; total_cash_out: string; expected_cash: string; actual_cash: string | null; short_over: string | null; status: string };
+type StoreOption = { store_uuid: string; name: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
-defineProps<{ shifts: Page<Shift>; reportsLevel: string }>();
+defineProps<{
+    shifts: Page<Shift>;
+    reportsLevel: string;
+    stores: StoreOption[];
+    selectedStoreUuid: string;
+}>();
 const actualCash = reactive<Record<number, number>>({});
 const shiftPin = reactive<Record<number, string>>({});
 function closeShift(shift: Shift) {
     router.post(`/shifts/${shift.id}/close`, { actual_cash: Number(actualCash[shift.id] ?? shift.expected_cash), pin: shiftPin[shift.id] });
 }
 function reading(shift: Shift) { window.open(`/api/shifts/${shift.uuid}/summary`, '_blank', 'noopener'); }
+function selectStore(storeUuid: string) {
+    router.get('/shifts', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
+}
 </script>
 
 <template>
     <Head title="Shifts" />
     <AppLayout :breadcrumbs="[{ title: 'Shifts', href: '/shifts' }]">
         <main class="space-y-6 p-4 md:p-6">
-            <header><h1 class="text-2xl font-semibold">Shift history · SOD / EOD</h1><p class="text-sm text-muted-foreground">Review cash reconciliation and e-wallet totals by cashier shift.</p></header>
+            <header class="flex flex-wrap items-end justify-between gap-3">
+                <div><h1 class="text-2xl font-semibold">Shift history · SOD / EOD</h1><p class="text-sm text-muted-foreground">Review cash reconciliation and e-wallet totals by cashier shift.</p></div>
+                <label v-if="stores.length > 1" class="grid gap-1 text-sm">Branch
+                    <select :value="selectedStoreUuid" class="min-h-11 rounded-md border bg-background px-3" @change="selectStore(($event.target as HTMLSelectElement).value)">
+                        <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                    </select>
+                </label>
+            </header>
             <section class="overflow-x-auto rounded-xl border bg-card p-5">
                 <table class="w-full min-w-[1050px] text-left text-sm">
                     <thead class="border-b text-muted-foreground"><tr><th class="py-2">Cashier / opened</th><th>Opening cash</th><th>Cash in / out</th><th>Cash sales</th><th>E-wallet</th><th>Expected / actual</th><th v-if="reportsLevel === 'full'">Short / over</th><th>Status</th><th></th></tr></thead>

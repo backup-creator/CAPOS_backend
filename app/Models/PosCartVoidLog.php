@@ -11,7 +11,7 @@ class PosCartVoidLog extends Model
     use BelongsToTenant;
 
     protected $fillable = [
-        'uuid', 'business_day_id', 'shift_id', 'cashier_user_id', 'authorized_by_user_id',
+        'uuid', 'store_id', 'business_day_id', 'shift_id', 'cashier_user_id', 'authorized_by_user_id',
         'product_id', 'product_name', 'qty_removed', 'unit_price', 'amount_voided',
         'reason', 'action_type', 'occurred_at',
     ];

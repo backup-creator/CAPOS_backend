@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\Sale;
 use App\Models\Subscription;
 use App\Models\Tenant;
+use App\Models\User;
 use App\Support\StoreArchetypes;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,12 @@ class EntitlementService
 
     public function subscriptionFor(Tenant $tenant): ?Subscription
     {
-        return $tenant->subscriptions()->with('plan')->latest('id')->first();
+        return app(TenantWorkspaceService::class)
+            ->rootForTenant($tenant)
+            ->subscriptions()
+            ->with('plan')
+            ->latest('id')
+            ->first();
     }
 
     public function planFor(Tenant $tenant): Plan
@@ -68,16 +74,15 @@ class EntitlementService
     public function assertUserCapacity(Tenant $tenant, int $additionalUsers = 1): void
     {
         $plan = $this->planFor($tenant);
-        $this->assertWithinLimit($tenant->users()->count() + $additionalUsers, $plan->max_users, 'user_limit');
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
+        $users = User::withoutGlobalScopes()->whereIn('tenant_id', $tenantIds)->count();
+        $this->assertWithinLimit($users + $additionalUsers, $plan->max_users, 'user_limit');
     }
 
     public function assertMonthlySalesCapacity(Tenant $tenant, int $additionalSales = 1): void
     {
         $plan = $this->planFor($tenant);
-        $count = app(TenantContext::class)->run($tenant->id, fn (): int => Sale::query()
-            ->where('sold_at', '>=', now()->startOfMonth())
-            ->where('sold_at', '<', now()->startOfMonth()->addMonth())
-            ->count());
+        $count = $this->monthlySalesForAccount($tenant);
 
         $this->assertWithinLimit($count + $additionalSales, $plan->max_records_per_month, 'monthly_sales_limit');
     }
@@ -85,15 +90,18 @@ class EntitlementService
     public function assertStorageCapacity(Tenant $tenant, int $incomingBytes): void
     {
         $plan = $this->planFor($tenant);
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
+        $storageUsedBytes = (int) Tenant::withTrashed()->whereIn('id', $tenantIds)->sum('storage_used_bytes');
         $limitBytes = $plan->max_storage_mb * 1024 * 1024;
-        $this->assertWithinLimit($tenant->storage_used_bytes + $incomingBytes, $limitBytes, 'storage_limit');
+        $this->assertWithinLimit($storageUsedBytes + $incomingBytes, $limitBytes, 'storage_limit');
     }
 
     public function assertApiCapacity(Tenant $tenant): void
     {
         $plan = $this->planFor($tenant);
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
         $callsToday = $tenant->getConnection()->table('api_usage_logs')
-            ->where('tenant_id', $tenant->id)
+            ->whereIn('tenant_id', $tenantIds)
             ->where('created_at', '>=', today())
             ->count();
 
@@ -102,20 +110,31 @@ class EntitlementService
 
     public function usage(Tenant $tenant): array
     {
-        $monthlySales = app(TenantContext::class)->run($tenant->id, fn (): int => Sale::query()
-            ->where('sold_at', '>=', now()->startOfMonth())
-            ->where('sold_at', '<', now()->startOfMonth()->addMonth())
-            ->count());
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
+        $monthlySales = $this->monthlySalesForAccount($tenant);
 
         return [
-            'users' => $tenant->users()->count(),
+            'users' => User::withoutGlobalScopes()->whereIn('tenant_id', $tenantIds)->count(),
             'monthly_sales' => $monthlySales,
-            'storage_bytes' => (int) $tenant->storage_used_bytes,
+            'storage_bytes' => (int) Tenant::withTrashed()->whereIn('id', $tenantIds)->sum('storage_used_bytes'),
             'api_calls_today' => DB::table('api_usage_logs')
-                ->where('tenant_id', $tenant->id)
+                ->whereIn('tenant_id', $tenantIds)
                 ->where('created_at', '>=', today())
                 ->count(),
         ];
+    }
+
+    private function monthlySalesForAccount(Tenant $tenant): int
+    {
+        $tenantIds = app(TenantWorkspaceService::class)->tenantIdsForAccount($tenant);
+
+        return array_sum(array_map(
+            fn (int $tenantId): int => app(TenantContext::class)->run($tenantId, fn (): int => Sale::query()
+                ->where('sold_at', '>=', now()->startOfMonth())
+                ->where('sold_at', '<', now()->startOfMonth()->addMonth())
+                ->count()),
+            $tenantIds,
+        ));
     }
 
     public function assertPlanCanServeCurrentUsage(Tenant $tenant, Plan $plan): void

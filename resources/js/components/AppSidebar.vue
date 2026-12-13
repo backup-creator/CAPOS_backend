@@ -21,7 +21,6 @@ const allNavItems: Array<NavItem & { icon: LucideIcon }> = [
     { title: 'Inventory', href: '/inventory', icon: Archive },
     { title: 'Shifts', href: '/shifts', icon: ClipboardList },
     { title: 'Sales Log', href: '/sales', icon: CreditCard },
-    { title: 'Plan & Billing', href: '/billing', icon: WalletCards },
     { title: 'Cafe Loyalty', href: '/loyalty', icon: Award },
     { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
     { title: 'EOD Readings', href: '/eod-reports', icon: FileBarChart },
@@ -45,10 +44,10 @@ const mainNavItems = computed(() => {
         ? cashierNavItems
         : role === 'platform_admin'
             ? platformNavItems
-            : allNavItems.filter((item) => item.href !== '/platform/licensing'
-                && (item.href !== '/billing' || role === 'tenant_admin'));
+            : allNavItems.filter((item) => item.href !== '/platform/licensing');
     return items.map((item) => ({ title: item.title, url: item.href, icon: item.icon }));
 });
+const isTenantAdmin = computed(() => page.props.auth.user.role === 'tenant_admin');
 const footerNavItems: NavItem[] = [];
 </script>
 
@@ -75,6 +74,20 @@ const footerNavItems: NavItem[] = [];
         </SidebarContent>
 
         <SidebarFooter class="border-t border-sidebar-border/70 p-3">
+            <SidebarMenu v-if="isTenantAdmin">
+                <SidebarMenuItem>
+                    <SidebarMenuButton
+                        as-child
+                        :is-active="page.url.split(/[?#]/, 1)[0] === '/billing'"
+                        class="h-10 rounded-lg px-3 text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-primary/10 data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-sm"
+                    >
+                        <Link href="/billing" :aria-current="page.url.split(/[?#]/, 1)[0] === '/billing' ? 'page' : undefined">
+                            <WalletCards class="size-4" />
+                            <span class="truncate">Plan &amp; Billing</span>
+                        </Link>
+                    </SidebarMenuButton>
+                </SidebarMenuItem>
+            </SidebarMenu>
             <NavFooter :items="footerNavItems" />
             <NavUser />
         </SidebarFooter>

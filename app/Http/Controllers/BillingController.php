@@ -5,9 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Invoice;
 use App\Models\Plan;
 use App\Models\Subscription;
-use App\Models\Tenant;
 use App\Services\EntitlementService;
 use App\Services\TenantAuditLogger;
+use App\Services\TenantWorkspaceService;
 use App\Support\StoreArchetypes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,9 +19,12 @@ use Inertia\Response;
 
 class BillingController extends Controller
 {
-    public function index(Request $request, EntitlementService $entitlements): Response
-    {
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+    public function index(
+        Request $request,
+        EntitlementService $entitlements,
+        TenantWorkspaceService $workspaces,
+    ): Response {
+        $tenant = $workspaces->rootForUser($request->user());
         $subscription = $entitlements->subscriptionFor($tenant);
         $plans = Plan::query()->where('is_active', true)->orderBy('monthly_price')->get();
         $plans->each(fn (Plan $plan) => $plan->setAttribute(
@@ -40,14 +43,18 @@ class BillingController extends Controller
         ]);
     }
 
-    public function selectPlan(Request $request, EntitlementService $entitlements, TenantAuditLogger $audit): RedirectResponse
-    {
+    public function selectPlan(
+        Request $request,
+        EntitlementService $entitlements,
+        TenantAuditLogger $audit,
+        TenantWorkspaceService $workspaces,
+    ): RedirectResponse {
         $data = $request->validate([
             'plan' => ['required', 'string', 'exists:plans,slug'],
             'billing_cycle' => ['required', Rule::in(['monthly', 'annual'])],
             'simulate_result' => ['nullable', Rule::in(['success', 'failure'])],
         ]);
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $tenant = $workspaces->rootForUser($request->user());
         $plan = Plan::query()->where('slug', $data['plan'])->where('is_active', true)->firstOrFail();
         $entitlements->assertPlanCanServeCurrentUsage($tenant, $plan);
 
@@ -98,9 +105,13 @@ class BillingController extends Controller
             : 'Plan updated. No payment was collected; the invoice is marked as a sandbox simulation.');
     }
 
-    public function cancel(Request $request, EntitlementService $entitlements, TenantAuditLogger $audit): RedirectResponse
-    {
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+    public function cancel(
+        Request $request,
+        EntitlementService $entitlements,
+        TenantAuditLogger $audit,
+        TenantWorkspaceService $workspaces,
+    ): RedirectResponse {
+        $tenant = $workspaces->rootForUser($request->user());
         $subscription = $entitlements->subscriptionFor($tenant);
         abort_unless($subscription && $subscription->plan?->slug !== 'free', 422, 'The Free plan does not need cancellation.');
 

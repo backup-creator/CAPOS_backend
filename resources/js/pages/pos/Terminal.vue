@@ -3,7 +3,6 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import CustomerReceipt from '@/components/CustomerReceipt.vue';
 import PosProductCard from '@/components/PosProductCard.vue';
 import PosProductCustomization from '@/components/PosProductCustomization.vue';
-import PosThemeSwitcher from '@/components/PosThemeSwitcher.vue';
 import { loadOfflinePosState, saveOfflinePosState } from '@/lib/offline-pos';
 import { Head, Link } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -22,6 +21,7 @@ type Product = {
     variants: Variant[]; modifiers: Modifier[];
 };
 type Staff = { id: number; name: string };
+type StoreOption = { store_uuid: string; name: string };
 type LoyaltyProgram = {
     is_enabled: boolean; program_name: string; stamps_required: number;
     reward_type: 'fixed_discount' | 'free_item'; reward_value: string | number;
@@ -94,7 +94,7 @@ type BusinessDay = {
 };
 type XReading = { reading: string; shift: { uuid: string; opened_at: string }; totals: ReadingTotals; generated_at?: string };
 type LocalShift = {
-    uuid: string; cashier_id?: number; business_day_id?: number | null; opened_at: string; closed_at: string | null; opening_cash: number | string; actual_cash: number | string | null;
+    uuid: string; store_uuid?: string; cashier_id?: number; business_day_id?: number | null; opened_at: string; closed_at: string | null; opening_cash: number | string; actual_cash: number | string | null;
     expected_cash: number | string; total_cash_sales: number | string; total_ewallet_sales: number | string;
     total_cash_in: number | string; total_cash_out: number | string; status: 'open' | 'closed'; notes: string | null; synced: boolean;
 };
@@ -102,7 +102,7 @@ type SaleItemPayload = Omit<CartLine, 'key' | 'service_status' | 'item_note'> & 
     uuid: string; line_total: number; service_status: CartLine['service_status'] | null; item_note: string | null;
 };
 type LocalSale = {
-    uuid: string; shift_uuid: string; order_number: string; subtotal: number; discount_amount: number;
+    uuid: string; store_uuid?: string; shift_uuid: string; order_number: string; subtotal: number; discount_amount: number;
     server_sale_id?: number;
     cashier_name?: string;
     daily_order_no?: number | null; business_day_id?: number | null;
@@ -128,7 +128,7 @@ type HeldOrder = {
     customer_phone?: string | null; loyalty_redeem?: boolean; reward_item_key?: string | null;
 };
 type CartVoidRecord = {
-    uuid: string; shift_uuid: string | null; product_id: number; product_name: string;
+    uuid: string; store_uuid?: string; shift_uuid: string | null; product_id: number; product_name: string;
     qty_removed: number; unit_price: number; amount_voided: number;
     action_type: 'decrease_qty' | 'remove_item' | 'clear_cart'; reason: string | null;
     authorized_by_user_id: number | null; occurred_at: string; offline_authorized?: boolean; synced: boolean;
@@ -150,6 +150,9 @@ type OfflineState = {
 const props = defineProps<{
     userId: number;
     userRole: string;
+    stores: StoreOption[];
+    selectedStoreUuid: string;
+    defaultStoreUuid: string;
     products: Product[];
     categories: Category[];
     settings: Settings;
@@ -158,6 +161,8 @@ const props = defineProps<{
     staff: Staff[];
     activeShift: (Omit<LocalShift, 'synced'> & { uuid: string }) | null;
 }>();
+
+const storeScopedApiPath = (path: string) => `${path}?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`;
 
 function defaultPosViewMode(storeMode?: string | null): PosViewMode {
     return ['cafe', 'restaurant', 'service'].includes(storeMode ?? '')
@@ -174,6 +179,7 @@ const emptyState = (): OfflineState => ({
 });
 const state = ref<OfflineState>(emptyState());
 const storageReady = ref(false);
+const switchingStore = ref(false);
 const storageError = ref('');
 const businessDateToday = ref('');
 const reopenReason = ref('');
@@ -264,11 +270,10 @@ const zReadingReport = ref<BusinessDay | null>(null);
 const zReadingModalOpen = ref(false);
 const zReadingReportOpen = ref(false);
 const businessDayError = ref('');
-const themePersistenceError = ref('');
-const themeKey = ref('default');
 const viewMode = ref<PosViewMode>(defaultPosViewMode(props.settings?.store_mode));
 const showPhotos = ref(false);
 const viewModePersistenceError = ref('');
+const selectedStore = computed(() => props.stores.find((store) => store.store_uuid === props.selectedStoreUuid));
 const manilaTime = ref(new Intl.DateTimeFormat('en-PH', {
     timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', hour12: true,
 }).format(new Date()));
@@ -282,7 +287,6 @@ let clockInterval: ReturnType<typeof setInterval> | undefined;
 const focusPreferenceKey = `capos:pos-focus:${props.userId}`;
 const posLockPreferenceKey = `capos:pos-locked:${props.userId}`;
 const pinVerifierCacheKey = `capos:pos-pin-verifiers:${props.userId}`;
-const themePreferenceKey = `capos:pos-theme:${props.userId}`;
 const viewModePreferenceKey = () => `capos:pos-view-mode:${props.userId}:${state.value.settings?.store_mode ?? 'retail'}`;
 const photoPreferenceKey = () => `capos:pos-photos:${props.userId}:${state.value.settings?.store_mode ?? 'retail'}`;
 const seniorPwdDiscountReason = 'Senior/PWD (20%)';
@@ -489,10 +493,26 @@ function persist(nextState: OfflineState = state.value): Promise<void> {
     if (!storageReady.value) return Promise.reject(new Error('Local POS storage is not ready.'));
     const snapshot = cloneData(nextState);
     const write = writeQueue.catch(() => undefined)
-        .then(() => saveOfflinePosState(props.userId, snapshot))
+        .then(() => saveOfflinePosState(props.userId, props.selectedStoreUuid, snapshot))
         .then(() => { storageError.value = ''; });
     writeQueue = write;
     return write;
+}
+
+async function switchStore(storeUuid: string) {
+    if (storeUuid === props.selectedStoreUuid || !props.stores.some((store) => store.store_uuid === storeUuid)) return;
+    if (!online.value || switchingStore.value) return;
+
+    switchingStore.value = true;
+    try {
+        await persist();
+        const url = new URL(window.location.href);
+        url.searchParams.set('store_uuid', storeUuid);
+        window.location.assign(url.toString());
+    } catch {
+        storageError.value = "This branch's POS data could not be saved. Stay on this branch and retry before switching.";
+        switchingStore.value = false;
+    }
 }
 
 function cloneData<T>(value: T): T {
@@ -700,6 +720,7 @@ async function submitQuickRestock() {
             method: 'POST',
             body: JSON.stringify({
                 product_id: product.id,
+                store_uuid: props.selectedStoreUuid,
                 quantity: quickRestockQuantity.value,
                 manager_pin: quickRestockPin.value,
                 batch_number: quickRestockBatch.value.trim() || null,
@@ -909,6 +930,7 @@ async function confirmCartVoidAction(
 ) {
     const records = lines.map(({ line, quantity }): CartVoidRecord => ({
         uuid: newUuid(),
+        store_uuid: props.selectedStoreUuid,
         shift_uuid: currentShift.value?.uuid ?? null,
         product_id: line.product_id,
         product_name: line.product_name,
@@ -1098,7 +1120,7 @@ async function refreshBusinessDay() {
             latest_z_reading: BusinessDay | null;
             business_date_today: string;
         }>(
-            '/pos/terminal/business-day/current',
+            storeScopedApiPath('/pos/terminal/business-day/current'),
         );
         state.value.businessDay = result.business_day;
         state.value.latestZReading = result.latest_z_reading;
@@ -1130,9 +1152,9 @@ async function startBusinessDay() {
 
     pinBusy.value = true;
     try {
-        const result = await apiRequest<{ business_day: BusinessDay }>('/pos/terminal/business-day/start', {
+        const result = await apiRequest<{ business_day: BusinessDay }>(storeScopedApiPath('/pos/terminal/business-day/start'), {
             method: 'POST',
-            body: JSON.stringify({ pin }),
+            body: JSON.stringify({ pin, store_uuid: props.selectedStoreUuid }),
         });
         state.value.businessDay = { ...result.business_day, live_totals: { daily_order_count: 0 } };
         await persist();
@@ -1173,9 +1195,9 @@ async function reopenBusinessDay() {
             business_day: BusinessDay;
             latest_z_reading: BusinessDay | null;
             business_date_today: string;
-        }>('/pos/terminal/business-day/reopen', {
+        }>(storeScopedApiPath('/pos/terminal/business-day/reopen'), {
             method: 'POST',
-            body: JSON.stringify({ pin, reason }),
+            body: JSON.stringify({ pin, reason, store_uuid: props.selectedStoreUuid }),
         });
         state.value.businessDay = result.business_day;
         state.value.latestZReading = result.latest_z_reading;
@@ -1202,7 +1224,9 @@ async function openZReadingPreview() {
         return;
     }
     try {
-        zReadingPreview.value = await apiRequest<NonNullable<typeof zReadingPreview.value>>('/pos/terminal/business-day/z-reading-preview');
+        zReadingPreview.value = await apiRequest<NonNullable<typeof zReadingPreview.value>>(
+            storeScopedApiPath('/pos/terminal/business-day/z-reading-preview'),
+        );
         resetPinEntry('end_day');
         zReadingModalOpen.value = true;
     } catch {
@@ -1227,9 +1251,9 @@ async function finalizeBusinessDay() {
             business_day: BusinessDay;
             latest_z_reading: BusinessDay | null;
             business_date_today: string;
-        }>('/pos/terminal/business-day/end', {
+        }>(storeScopedApiPath('/pos/terminal/business-day/end'), {
             method: 'POST',
-            body: JSON.stringify({ pin }),
+            body: JSON.stringify({ pin, store_uuid: props.selectedStoreUuid }),
         });
         state.value.businessDay = result.business_day;
         state.value.latestZReading = result.latest_z_reading;
@@ -1282,7 +1306,7 @@ async function showXReading() {
     if (!shift) return;
     if (online.value) {
         try {
-            xReading.value = await apiRequest<XReading>('/pos/terminal/shifts/current/x-reading');
+            xReading.value = await apiRequest<XReading>(storeScopedApiPath('/pos/terminal/shifts/current/x-reading'));
         } catch {
             businessDayError.value = 'The X-Reading could not be loaded. Try again or check the connection.';
             return;
@@ -1402,7 +1426,7 @@ async function beginShiftEnd() {
     closingCash.value = localShiftExpected.value;
     if (online.value) {
         try {
-            xReading.value = await apiRequest<XReading>('/pos/terminal/shifts/current/x-reading');
+            xReading.value = await apiRequest<XReading>(storeScopedApiPath('/pos/terminal/shifts/current/x-reading'));
         } catch {
             businessDayError.value = 'The X-Reading could not be loaded. Check the connection and try again.';
             return;
@@ -1433,6 +1457,7 @@ async function openShift() {
     const openingAmount = Math.max(0, Number(openingCash.value) || 0);
     let shift: LocalShift = {
         uuid,
+        store_uuid: props.selectedStoreUuid,
         cashier_id: operator.id,
         business_day_id: currentBusinessDay.value.id,
         opened_at: new Date().toISOString(),
@@ -1455,6 +1480,7 @@ async function openShift() {
                 method: 'POST',
                 body: JSON.stringify({
                     uuid,
+                    store_uuid: props.selectedStoreUuid,
                     pin,
                     cashier_id: operator.id,
                     business_day_id: currentBusinessDay.value.id,
@@ -1462,7 +1488,7 @@ async function openShift() {
                     device_name: navigator.userAgent.slice(0, 255),
                 }),
             });
-            shift = { ...result.shift, synced: true };
+            shift = { ...result.shift, store_uuid: props.selectedStoreUuid, synced: true };
         }
         const nextState = cloneData(state.value);
         const nextShifts = [shift, ...nextState.shifts.filter((item) => item.status !== 'open')];
@@ -1635,23 +1661,6 @@ function showSuccess(message: string) {
     successMessage.value = message;
     if (successTimer) clearTimeout(successTimer);
     successTimer = setTimeout(() => { successMessage.value = ''; }, 7000);
-}
-
-function setTheme(theme: string) {
-    const allowedThemes = ['default', 'cafe', 'fast-food', 'fresh', 'orange', 'dark'];
-    if (!allowedThemes.includes(theme)) return;
-    themeKey.value = theme;
-    themePersistenceError.value = '';
-    try {
-        localStorage.setItem(themePreferenceKey, theme);
-    } catch {
-        themePersistenceError.value = 'Theme preference could not be saved in this browser.';
-    }
-}
-
-function setThemeAndCloseMenu(theme: string) {
-    setTheme(theme);
-    closePosActionsMenu();
 }
 
 function refreshManilaTime() {
@@ -1936,6 +1945,7 @@ async function checkout() {
     const rewardLineIndex = state.value.cart.findIndex((line) => line.key === state.value.rewardItemKey);
     const sale: LocalSale = {
         uuid: saleUuid,
+        store_uuid: props.selectedStoreUuid,
         shift_uuid: currentShift.value.uuid,
         business_day_id: currentBusinessDay.value?.id ?? null,
         daily_order_no: dailyOrderNo,
@@ -2412,15 +2422,13 @@ onMounted(async () => {
     onFullscreenChange();
     refreshManilaTime();
     clockInterval = setInterval(refreshManilaTime, 30000);
-    try {
-        const savedTheme = localStorage.getItem(themePreferenceKey);
-        if (savedTheme) setTheme(savedTheme);
-    } catch {
-        themePersistenceError.value = 'Theme preference could not be read in this browser.';
-    }
     document.addEventListener('fullscreenchange', onFullscreenChange);
     try {
-        const saved = await loadOfflinePosState<OfflineState>(props.userId);
+        const saved = await loadOfflinePosState<OfflineState>(
+            props.userId,
+            props.selectedStoreUuid,
+            props.selectedStoreUuid === props.defaultStoreUuid,
+        );
         state.value = saved
             ? {
                 ...emptyState(),
@@ -2519,7 +2527,6 @@ onBeforeUnmount(() => {
         :class="focusView ? 'min-h-dvh bg-background md:h-[100dvh] md:overflow-hidden' : undefined"
     >
         <main
-            :data-pos-theme="themeKey"
             :class="[
                 'pos-theme',
                 focusView
@@ -2534,7 +2541,7 @@ onBeforeUnmount(() => {
                         <span class="absolute -bottom-1 -right-1 size-3 rounded-full border-2 border-[var(--pos-surface)] sm:hidden" :class="currentShift ? 'bg-[var(--pos-success)]' : 'bg-[var(--pos-warning)]'" :aria-label="currentShift ? 'Shift open' : currentBusinessDay ? 'No shift open' : 'Store closed'"></span>
                     </span>
                     <div class="min-w-0">
-                        <p class="truncate text-sm font-bold leading-tight sm:text-base">{{ state.settings?.store_name || 'Store checkout' }}</p>
+                        <p class="truncate text-sm font-bold leading-tight sm:text-base">{{ selectedStore?.name || state.settings?.store_name || 'Store checkout' }}</p>
                         <div class="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
                             <span class="shrink-0 rounded-full bg-[var(--pos-secondary)] px-2 py-0.5 font-semibold text-[var(--pos-text)]">{{ archetypeName }}</span>
                             <span class="hidden truncate text-[var(--pos-muted)] sm:inline">{{ activeCashierName }}</span>
@@ -2543,6 +2550,18 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="flex shrink-0 items-center gap-2">
+                    <label v-if="stores.length > 1" class="grid gap-0.5 text-xs font-medium">
+                        <span class="sr-only">Branch</span>
+                        <select
+                            :value="selectedStoreUuid"
+                            class="min-h-11 max-w-36 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] px-2 text-sm sm:max-w-52"
+                            :disabled="!online || switchingStore"
+                            aria-label="Select branch"
+                            @change="switchStore(($event.target as HTMLSelectElement).value)"
+                        >
+                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                        </select>
+                    </label>
                     <details class="relative hidden sm:block">
                         <summary class="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl border border-[var(--pos-border)] px-3 text-sm font-semibold hover:bg-[var(--pos-secondary)]">
                             <span class="size-2.5 rounded-full" :class="currentShift ? 'bg-[var(--pos-success)]' : 'bg-[var(--pos-warning)]'"></span>
@@ -2595,9 +2614,6 @@ onBeforeUnmount(() => {
                                     <option value="compact-tiles">Compact Touch-Tile</option>
                                 </select>
                             </label>
-                            <div class="border-t border-[var(--pos-border)] px-3 py-2">
-                                <PosThemeSwitcher :model-value="themeKey" @update:model-value="setThemeAndCloseMenu" />
-                            </div>
                             <button type="button" class="min-h-11 rounded-xl px-3 text-left text-sm font-medium hover:bg-[var(--pos-secondary)]" @click="closePosActionsMenu(); toggleBrowserFullscreen()">{{ isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen' }}</button>
                             <Link v-if="canExitFocusView" href="/dashboard" class="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[var(--pos-primary)] hover:bg-[var(--pos-secondary)]" @click="closePosActionsMenu">Return to Admin</Link>
                         </div>
@@ -2607,14 +2623,25 @@ onBeforeUnmount(() => {
             <header v-else class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-semibold">POS Terminal</h1>
-                    <p class="text-sm text-muted-foreground">{{ state.settings?.store_name || 'Store checkout' }} · Search by product name, SKU, or barcode</p>
+                    <p class="text-sm text-muted-foreground">{{ selectedStore?.name || state.settings?.store_name || 'Store checkout' }} · Search by product name, SKU, or barcode</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <label v-if="stores.length > 1" class="grid gap-1 text-sm">
+                        Branch
+                        <select
+                            :value="selectedStoreUuid"
+                            class="min-h-11 max-w-60 rounded-md border bg-background px-3"
+                            :disabled="!online || switchingStore"
+                            @change="switchStore(($event.target as HTMLSelectElement).value)"
+                        >
+                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                        </select>
+                    </label>
                     <div class="flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm" role="status" aria-live="polite">
                         <span class="size-2.5 rounded-full" :class="syncStatusDotClass"></span>
                         <span>{{ syncStatusLabel }}</span>
                     </div>
-                    <button v-if="online" type="button" class="min-h-11 rounded-lg border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50" :disabled="syncing" @click="syncNow">
+                    <button v-if="online" type="button" class="min-h-11 rounded-lg border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50" :disabled="syncing" @click="syncNow()">
                         {{ syncing ? 'Syncing…' : 'Sync now' }}
                     </button>
                     <button type="button" class="min-h-11 rounded-lg border px-4 text-sm font-medium hover:bg-muted" @click="toggleHeldOrders">
@@ -2629,7 +2656,7 @@ onBeforeUnmount(() => {
             </header>
 
             <div
-                v-if="businessDayError || (syncMessage && !syncWarningDismissed) || successMessage || storageError || (!online && !offlineNoticeDismissed) || focusPreferenceError || fullscreenError || themePersistenceError || viewModePersistenceError"
+                v-if="businessDayError || (syncMessage && !syncWarningDismissed) || successMessage || storageError || (!online && !offlineNoticeDismissed) || focusPreferenceError || fullscreenError || viewModePersistenceError"
                 class="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] flex max-h-[min(70dvh,32rem)] flex-col items-center gap-2 overflow-y-auto px-3 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-[36rem] sm:items-end"
                 aria-live="polite"
                 aria-relevant="additions text"
@@ -2661,10 +2688,6 @@ onBeforeUnmount(() => {
                 <div v-if="fullscreenError" class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-xl sm:p-4" role="alert">
                     <p class="min-w-0 flex-1">{{ fullscreenError }}</p>
                     <button type="button" class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-amber-300 font-semibold hover:bg-amber-100" aria-label="Dismiss fullscreen notice" @click="fullscreenError = ''">×</button>
-                </div>
-                <div v-if="themePersistenceError" class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-xl sm:p-4" role="alert">
-                    <p class="min-w-0 flex-1">{{ themePersistenceError }}</p>
-                    <button type="button" class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-amber-300 font-semibold hover:bg-amber-100" aria-label="Dismiss theme notice" @click="themePersistenceError = ''">×</button>
                 </div>
                 <div v-if="viewModePersistenceError" class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 shadow-xl sm:p-4" role="alert">
                     <p class="min-w-0 flex-1">{{ viewModePersistenceError }}</p>

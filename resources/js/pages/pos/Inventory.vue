@@ -6,16 +6,23 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
 type Product = { id: number; name: string; stock_qty: string | number; unit_name: string; purchase_unit_name: string | null; units_per_purchase: string };
+type StoreOption = { store_uuid: string; name: string };
 type Log = { id: number; product: Product | null; user: { name: string } | null; type: string; qty_change: string; qty_after: string; notes: string | null; batch_number: string | null; expiry_date: string | null; created_at: string };
 type Page<T> = { data: T[]; links: Array<{ url: string | null; label: string; active: boolean }> };
-const props = defineProps<{ products: Product[]; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
+const props = defineProps<{ products: Product[]; stores: StoreOption[]; selectedStoreUuid: string; logs: Page<Log>; filters: Record<string, string | undefined>; enabledModules: string[] }>();
 const upgradeViolation = ref<UpgradeViolation | null>(null);
 const hasExpiry = props.enabledModules.includes('specialty_expiry');
 const negativeStockProducts = computed(() => props.products.filter((product) => Number(product.stock_qty) < 0));
 const receive = useForm({ product_id: '' as number | '', quantity: 1, purchase_unit: false, batch_number: '', expiry_date: '', notes: '' });
 const adjust = useForm({ product_id: '' as number | '', type: 'adjustment', quantity: 1, direction: 'out', notes: '' });
 const filter = useForm({ product_id: props.filters.product_id || '', type: props.filters.type || '', from: props.filters.from || '', to: props.filters.to || '' });
-function applyFilters() { router.get('/inventory', filter.data(), { preserveState: true, replace: true }); }
+function applyFilters() { router.get('/inventory', { ...filter.data(), store_uuid: props.selectedStoreUuid }, { preserveState: true, replace: true }); }
+function selectStore(storeUuid: string) {
+    router.get('/inventory', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
+}
+function storePath(path: string): string {
+    return `${path}?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`;
+}
 const importOpen = ref(false);
 const importFile = ref<File | null>(null);
 const duplicateMode = ref<'FAIL_ON_DUPLICATE' | 'SKIP_EXISTING' | 'UPDATE_EXISTING'>('FAIL_ON_DUPLICATE');
@@ -43,6 +50,7 @@ async function previewImport() {
     const form = new FormData();
     form.append('file', importFile.value);
     form.append('duplicate_mode', duplicateMode.value);
+    form.append('store_uuid', props.selectedStoreUuid);
     const response = await apiFetch('/api/csv/inventory/import/preview', { method: 'POST', body: form });
     const body = await response.json();
     if (!response.ok) {
@@ -62,7 +70,11 @@ async function commitImport() {
     const response = await apiFetch('/api/csv/inventory/import/commit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: previewRows.value, duplicate_mode: duplicateMode.value }),
+        body: JSON.stringify({
+            rows: previewRows.value,
+            duplicate_mode: duplicateMode.value,
+            store_uuid: props.selectedStoreUuid,
+        }),
     });
     const body = await response.json();
     commitLoading.value = false;
@@ -77,7 +89,7 @@ async function commitImport() {
 }
 async function downloadInventory() {
     upgradeViolation.value = null;
-    const response = await apiFetch('/api/csv/inventory/export', {
+    const response = await apiFetch(`/api/csv/inventory/export?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`, {
         headers: { Accept: 'text/csv, application/json' },
     });
     if (!response.ok) {
@@ -104,7 +116,12 @@ async function downloadInventory() {
         <main class="space-y-6 p-4 md:p-6">
             <header class="flex flex-wrap items-end justify-between gap-3">
                 <div><h1 class="text-2xl font-semibold">Inventory management</h1><p class="text-sm text-muted-foreground">Receive stock, record adjustments, and review the audit trail.</p></div>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap items-end gap-2">
+                    <label v-if="stores.length > 1" class="grid gap-1 text-sm">Branch
+                        <select :value="selectedStoreUuid" class="min-h-11 rounded-md border bg-background px-3" @change="selectStore(($event.target as HTMLSelectElement).value)">
+                            <option v-for="store in stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                        </select>
+                    </label>
                     <button type="button" class="min-h-11 rounded-md border px-4 text-sm" @click="downloadInventory">Download Inventory CSV</button>
                     <button type="button" class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" @click="importOpen = true">Bulk Import CSV</button>
                 </div>
@@ -138,7 +155,7 @@ async function downloadInventory() {
                 </ul>
             </section>
             <section class="grid gap-6 lg:grid-cols-2">
-                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="receive.post('/inventory/stock-in', { onSuccess: () => receive.reset() })">
+                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="receive.post(storePath('/inventory/stock-in'), { onSuccess: () => receive.reset() })">
                     <h2 class="font-semibold">Stock in</h2>
                     <p v-if="!products.length" class="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">Add a product before receiving stock. <a href="/products" class="font-medium underline">Go to products</a></p>
                     <label class="grid gap-1 text-sm">Product<select v-model="receive.product_id" required :disabled="!products.length" class="min-h-11 rounded-md border bg-background px-3"><option value="">Select a product</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} ({{ product.stock_qty }} {{ product.unit_name }})</option></select></label>
@@ -153,7 +170,7 @@ async function downloadInventory() {
                     <button class="min-h-11 rounded-md bg-primary px-4 text-sm text-primary-foreground" :disabled="receive.processing || !products.length">Receive stock</button>
                 </form>
 
-                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="adjust.post('/inventory/adjust', { onSuccess: () => adjust.reset() })">
+                <form class="space-y-4 rounded-xl border bg-card p-5" @submit.prevent="adjust.post(storePath('/inventory/adjust'), { onSuccess: () => adjust.reset() })">
                     <h2 class="font-semibold">Adjustment / spoilage</h2>
                     <label class="grid gap-1 text-sm">Product<select v-model="adjust.product_id" required :disabled="!products.length" class="min-h-11 rounded-md border bg-background px-3"><option value="">Select a product</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} ({{ product.stock_qty }} {{ product.unit_name }})</option></select></label>
                     <label class="grid gap-1 text-sm">Movement type<select v-model="adjust.type" class="min-h-11 rounded-md border bg-background px-3"><option value="adjustment">Stock adjustment</option><option value="spoilage">Spoilage</option></select></label>

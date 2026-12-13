@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\SaaS\PlanEntitlementService;
+use App\Services\TenantWorkspaceService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,11 +95,16 @@ class SaasTenantController extends Controller
         ], 201);
     }
 
-    public function usage(Request $request, PlanEntitlementService $entitlements): JsonResponse
-    {
-        $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+    public function usage(
+        Request $request,
+        PlanEntitlementService $entitlements,
+        TenantWorkspaceService $workspaces,
+    ): JsonResponse {
+        $tenant = $workspaces->rootForUser($request->user());
         $subscription = $entitlements->subscription($tenant);
         $plan = $entitlements->plan($tenant);
+        $limits = $plan['limits'];
+        $limits['max_stores'] = $entitlements->effectiveLimit($tenant, 'max_stores');
 
         return response()->json([
             'plan' => $plan,
@@ -108,7 +114,7 @@ class SaasTenantController extends Controller
                 'cancel_at_period_end', 'cancelled_at',
             ]),
             'usage' => $entitlements->usage($tenant),
-            'limits' => $plan['limits'],
+            'limits' => $limits,
             'features' => $plan['features'],
             'invoices' => BillingInvoice::query()
                 ->where('tenant_id', $tenant->id)

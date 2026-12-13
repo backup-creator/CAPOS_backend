@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Scopes\TenantScope;
+use App\Models\Tenant;
 use App\Models\User;
+use App\Support\TenantContext;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 
@@ -36,9 +39,24 @@ class PosPinService
 
     public function matchingUsers(string $pin, ?int $userId = null): Collection
     {
-        return User::query()
+        $tenantId = app(TenantContext::class)->id();
+        $tenant = $tenantId === null ? null : Tenant::query()->find($tenantId);
+        $ownerTenantId = $tenant?->owner_tenant_id;
+
+        return User::withoutGlobalScope(TenantScope::class)
             ->where('is_active', true)
             ->whereNotNull('pos_pin_hash')
+            ->when($tenantId !== null, function ($query) use ($tenantId, $ownerTenantId): void {
+                $query->where(function ($tenantQuery) use ($tenantId, $ownerTenantId): void {
+                    $tenantQuery->where('tenant_id', $tenantId);
+                    if ($ownerTenantId !== null) {
+                        $tenantQuery->orWhere(function ($ownerQuery) use ($ownerTenantId): void {
+                            $ownerQuery->where('tenant_id', $ownerTenantId)
+                                ->where('role', 'tenant_admin');
+                        });
+                    }
+                });
+            })
             ->when($userId !== null, fn ($query) => $query->whereKey($userId))
             ->orderBy('id')
             ->get()

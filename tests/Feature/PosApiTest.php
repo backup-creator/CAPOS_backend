@@ -12,6 +12,7 @@ use App\Models\ProductVariant;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -376,6 +377,8 @@ class PosApiTest extends TestCase
             'pin_hash' => Hash::make('1234'),
             'is_active' => true,
         ]);
+        $store = Store::query()->where('tenant_id', $tenantId)->orderBy('id')->firstOrFail();
+        $user->stores()->attach($store->id, ['tenant_id' => $tenantId]);
         User::create([
             'name' => 'Store Owner',
             'email' => 'owner@example.test',
@@ -545,6 +548,8 @@ class PosApiTest extends TestCase
             'role' => 'tenant_user',
             'is_active' => true,
         ]);
+        $store = Store::query()->where('tenant_id', $cashier->tenant_id)->orderBy('id')->firstOrFail();
+        $cashier->stores()->attach($store->id, ['tenant_id' => $cashier->tenant_id]);
 
         $this->actingAs($cashier)->get('/store-settings')->assertForbidden();
         $this->actingAs($cashier)->get('/users')->assertForbidden();
@@ -829,6 +834,7 @@ class PosApiTest extends TestCase
         ]);
         $sale = Sale::create([
             'uuid' => (string) Str::uuid(),
+            'store_id' => $shift->store_id,
             'shift_id' => $shift->id,
             'business_day_id' => $shift->business_day_id,
             'cashier_id' => $cashier->id,

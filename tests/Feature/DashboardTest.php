@@ -8,7 +8,7 @@ test('guests are redirected to the login page', function () {
 });
 
 test('authenticated users can visit the dashboard', function () {
-    $user = User::factory()->create();
+    $user = User::withoutGlobalScopes()->where('email', 'standard.admin@posdemo.test')->firstOrFail();
     $this->actingAs($user);
 
     $response = $this->get('/dashboard');

@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Subscription;
 use App\Models\Tenant;
@@ -275,6 +276,15 @@ class DatasetExcelSeeder extends Seeder
                             'bank_transfer' => ['enabled' => true],
                         ],
                     ]);
+                    $store = Store::firstOrCreate(
+                        ['tenant_id' => $tenant->id, 'store_uuid' => $tenant->uuid],
+                        [
+                            'name' => $tenantData['store_name'],
+                            'tax_regime' => 'NON_VAT',
+                            'vat_rate' => 12,
+                            'vat_registered' => false,
+                        ],
+                    );
 
                     $receiptDates = array_values(array_unique(array_map(
                         fn (array $receipt): string => $this->excelDate($this->value($receipt, 'sold_at'))
@@ -289,7 +299,8 @@ class DatasetExcelSeeder extends Seeder
                         $zReadingNumber = $isToday
                             ? null
                             : (int) BusinessDay::query()->whereNotNull('z_reading_number')->max('z_reading_number') + 1;
-                        $businessDaysByDate[$date] = $this->businessDayForDate($date, [
+                        $businessDaysByDate[$date] = $this->businessDayForDate($store, $date, [
+                            'store_id' => $store->id,
                             'z_reading_number' => $zReadingNumber,
                             'status' => $isToday ? 'open' : 'closed',
                             'opened_by' => $admin->id,
@@ -298,7 +309,8 @@ class DatasetExcelSeeder extends Seeder
                             'closed_at' => $isToday ? null : Carbon::parse($date, config('app.timezone'))->endOfDay(),
                         ]);
                     }
-                    $businessDaysByDate[$today] ??= $this->businessDayForDate($today, [
+                    $businessDaysByDate[$today] ??= $this->businessDayForDate($store, $today, [
+                        'store_id' => $store->id,
                         'status' => 'open',
                         'opened_by' => $admin->id,
                         'opened_at' => now(),
@@ -407,7 +419,7 @@ class DatasetExcelSeeder extends Seeder
                     foreach (array_unique($selectedNames) as $staffName) {
                         $email = 'staff.'.Str::slug($tenant->slug).'.'.Str::slug($staffName).'@capos.test';
                         $staffPin = in_array($staffName, $selectedCashierNames, true) ? '111111' : '222222';
-                        $staffUsers[Str::lower($staffName)] = User::updateOrCreate(
+                        $staffUser = User::updateOrCreate(
                             ['email' => $email],
                             [
                                 'name' => $staffName,
@@ -419,6 +431,10 @@ class DatasetExcelSeeder extends Seeder
                                 'commission_rate' => $this->defaultCommissionRate($code, $staffName),
                             ],
                         );
+                        $staffUser->stores()->syncWithoutDetaching([
+                            $store->id => ['tenant_id' => $tenant->id],
+                        ]);
+                        $staffUsers[Str::lower($staffName)] = $staffUser;
                         $staffPinAccounts[] = [
                             'name' => $staffName,
                             'email' => $email,
@@ -483,7 +499,8 @@ class DatasetExcelSeeder extends Seeder
                         }
 
                         $businessDate = $soldAt->toDateString();
-                        $businessDaysByDate[$businessDate] ??= $this->businessDayForDate($businessDate, [
+                        $businessDaysByDate[$businessDate] ??= $this->businessDayForDate($store, $businessDate, [
+                            'store_id' => $store->id,
                             'z_reading_number' => (int) BusinessDay::query()->whereNotNull('z_reading_number')->max('z_reading_number') + 1,
                             'status' => 'closed',
                             'opened_by' => $admin->id,
@@ -538,6 +555,7 @@ class DatasetExcelSeeder extends Seeder
                             ['uuid' => $uuid],
                             [
                                 'device_name' => 'Imported historical dataset',
+                                'store_id' => $store->id,
                                 'cashier_id' => $group['cashier']->id,
                                 'business_day_id' => $businessDaysByDate[explode('|', $shiftKey, 2)[0]]->id,
                                 'opened_at' => $group['opened_at'],
@@ -554,6 +572,9 @@ class DatasetExcelSeeder extends Seeder
                                 'notes' => 'Imported historical receipts; non-cash totals include card payments.',
                             ],
                         );
+                        if ($shift->store_id === null) {
+                            $shift->update(['store_id' => $store->id]);
+                        }
                         $shiftByKey[$shiftKey] = $shift;
                     }
 
@@ -579,6 +600,7 @@ class DatasetExcelSeeder extends Seeder
                             ['uuid' => $saleUuid],
                             [
                                 'shift_id' => $shiftByKey[$receiptData['shift_key']]->id,
+                                'store_id' => $store->id,
                                 'business_day_id' => $businessDay->id,
                                 'cashier_id' => $receiptData['cashier']->id,
                                 'order_number' => $receiptNo,
@@ -593,6 +615,9 @@ class DatasetExcelSeeder extends Seeder
                                 'table_label' => $this->nullableString($this->value($receipt, 'table_or_tab')),
                             ],
                         );
+                        if ($sale->store_id === null) {
+                            $sale->update(['store_id' => $store->id]);
+                        }
 
                         foreach ($receiptLines as $line) {
                             $sku = $this->requiredString($line, 'sku');
@@ -697,9 +722,12 @@ class DatasetExcelSeeder extends Seeder
         return app(PosPinService::class)->pinAttributesFor($pin);
     }
 
-    private function businessDayForDate(string $date, array $attributes): BusinessDay
+    private function businessDayForDate(Store $store, string $date, array $attributes): BusinessDay
     {
-        return BusinessDay::query()->whereDate('business_date', $date)->first()
+        return BusinessDay::query()
+            ->where('store_id', $store->id)
+            ->whereDate('business_date', $date)
+            ->first()
             ?? BusinessDay::create(['business_date' => $date, ...$attributes]);
     }
 

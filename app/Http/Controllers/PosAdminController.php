@@ -11,12 +11,15 @@ use App\Models\ProductVariant;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\EntitlementService;
 use App\Services\PosPinService;
 use App\Services\SaleVoidingService;
+use App\Services\StoreAccessService;
+use App\Services\StoreInventoryService;
 use App\Services\TenantAuditLogger;
 use App\Services\TenantMediaService;
 use App\Support\StoreArchetypes;
@@ -33,23 +36,47 @@ use Inertia\Response;
 
 class PosAdminController extends Controller
 {
-    public function products(): Response
-    {
+    public function products(
+        Request $request,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): Response {
+        $selectionPage = $this->storeSelectionPage($request, $storeAccess, '/products', 'Select a store for products');
+        if ($selectionPage !== null) {
+            return $selectionPage;
+        }
         $settings = StoreSetting::query()->first();
+        $store = $storeAccess->resolve(
+            $request->user(),
+            $request->query('store_uuid'),
+        );
+        $products = Product::with(['category', 'variants', 'modifiers'])->orderBy('name')->get();
+        $products->each(fn (Product $product) => $product->setAttribute(
+            'stock_qty',
+            $inventory->stockFor($store, (int) $product->id),
+        ));
 
         return Inertia::render('pos/Products', [
-            'products' => Product::with(['category', 'variants', 'modifiers'])->orderBy('name')->get(),
+            'products' => $products,
             'categories' => Category::orderBy('sort_order')->orderBy('name')->get(),
             'modifiers' => Modifier::with('products:id')->orderBy('name')->get(),
+            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
+            'selectedStoreUuid' => $store->store_uuid,
             'storeMode' => $settings?->store_mode ?? 'retail',
             'enabledModules' => $settings?->enabled_modules ?? [$settings?->store_mode ?? 'retail'],
             'vatRegistered' => $settings?->vat_registered ?? false,
         ]);
     }
 
-    public function saveProduct(Request $request, TenantMediaService $media, ?Product $product = null): RedirectResponse
-    {
+    public function saveProduct(
+        Request $request,
+        TenantMediaService $media,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+        ?Product $product = null,
+    ): RedirectResponse {
         $validated = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
             'category_id' => ['nullable', Rule::exists('categories', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:255'],
@@ -82,8 +109,10 @@ class PosAdminController extends Controller
         $validated['is_active'] = $request->boolean('is_active');
         $startingStock = (float) ($validated['stock_qty'] ?? 0);
         unset($validated['stock_qty']);
+        $store = $storeAccess->resolve($request->user(), $validated['store_uuid'] ?? null);
+        unset($validated['store_uuid']);
 
-        DB::transaction(function () use ($product, $validated, $startingStock, $request): void {
+        DB::transaction(function () use ($product, $validated, $startingStock, $request, $store, $inventory): void {
             if ($product) {
                 $product->update($validated);
 
@@ -92,13 +121,14 @@ class PosAdminController extends Controller
 
             $product = Product::create([...$validated, 'stock_qty' => 0]);
             if ($startingStock > 0) {
-                $product->update(['stock_qty' => $startingStock]);
+                $storeStock = $inventory->change($product, $store, $startingStock);
                 InventoryLog::create([
+                    'store_id' => $store->id,
                     'product_id' => $product->id,
                     'user_id' => $request->user()->id,
                     'type' => 'adjustment',
                     'qty_change' => $startingStock,
-                    'qty_after' => $startingStock,
+                    'qty_after' => $storeStock,
                     'notes' => 'Initial stock entered when product was created.',
                 ]);
             }
@@ -217,15 +247,25 @@ class PosAdminController extends Controller
         return back()->with('success', 'Modifier deleted.');
     }
 
-    public function inventory(Request $request): Response
-    {
+    public function inventory(
+        Request $request,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): Response {
         $filters = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
             'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'type' => ['nullable', 'in:stock_in,sale,void_return,void_restore,adjustment,spoilage'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
         ]);
+        $selectionPage = $this->storeSelectionPage($request, $storeAccess, '/inventory', 'Select a store for inventory');
+        if ($selectionPage !== null) {
+            return $selectionPage;
+        }
+        $store = $storeAccess->resolve($request->user(), $filters['store_uuid'] ?? null);
         $query = InventoryLog::with(['product', 'user'])->latest();
+        $query->where('store_id', $store->id);
         if (! empty($filters['product_id'])) {
             $query->where('product_id', $filters['product_id']);
         }
@@ -239,17 +279,29 @@ class PosAdminController extends Controller
             $query->whereDate('created_at', '<=', $filters['to']);
         }
 
+        $products = Product::orderBy('name')->get(['id', 'name', 'stock_qty', 'unit_name', 'purchase_unit_name', 'units_per_purchase']);
+        $products->each(fn (Product $product) => $product->setAttribute(
+            'stock_qty',
+            $inventory->stockFor($store, (int) $product->id),
+        ));
+
         return Inertia::render('pos/Inventory', [
-            'products' => Product::orderBy('name')->get(['id', 'name', 'stock_qty', 'unit_name', 'purchase_unit_name', 'units_per_purchase']),
+            'products' => $products,
+            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
+            'selectedStoreUuid' => $store->store_uuid,
             'logs' => $query->paginate(30)->withQueryString(),
             'filters' => $filters,
             'enabledModules' => StoreSetting::query()->first()?->enabled_modules ?? [],
         ]);
     }
 
-    public function stockIn(Request $request): RedirectResponse
-    {
+    public function stockIn(
+        Request $request,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): RedirectResponse {
         $data = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
             'product_id' => ['required', Rule::exists('products', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'purchase_unit' => ['sometimes', 'boolean'],
@@ -260,21 +312,23 @@ class PosAdminController extends Controller
         if (! in_array('specialty_expiry', StoreSetting::query()->first()?->enabled_modules ?? [], true)) {
             unset($data['batch_number'], $data['expiry_date']);
         }
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
 
-        DB::transaction(function () use ($data, $request): void {
+        DB::transaction(function () use ($data, $request, $store, $inventory): void {
             $product = Product::lockForUpdate()->findOrFail($data['product_id']);
             $quantity = (float) $data['quantity'];
             if ($request->boolean('purchase_unit') && $product->purchase_unit_name) {
                 $quantity *= (float) $product->units_per_purchase;
             }
-            $product->increment('stock_qty', $quantity);
+            $storeStock = $inventory->change($product, $store, $quantity);
             $product->refresh();
             InventoryLog::create([
+                'store_id' => $store->id,
                 'product_id' => $product->id,
                 'user_id' => $request->user()->id,
                 'type' => 'stock_in',
                 'qty_change' => $quantity,
-                'qty_after' => $product->stock_qty,
+                'qty_after' => $storeStock,
                 'notes' => $data['notes'] ?? null,
                 'batch_number' => $data['batch_number'] ?? null,
                 'expiry_date' => $data['expiry_date'] ?? null,
@@ -284,32 +338,38 @@ class PosAdminController extends Controller
         return back()->with('success', 'Stock received.');
     }
 
-    public function stockAdjust(Request $request): RedirectResponse
-    {
+    public function stockAdjust(
+        Request $request,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): RedirectResponse {
         $data = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
             'product_id' => ['required', Rule::exists('products', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'type' => ['required', 'in:adjustment,spoilage'],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'direction' => ['required_if:type,adjustment', 'nullable', 'in:in,out'],
             'notes' => ['required', 'string', 'max:1000'],
         ]);
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
 
-        DB::transaction(function () use ($data, $request): void {
+        DB::transaction(function () use ($data, $request, $store, $inventory): void {
             $product = Product::lockForUpdate()->findOrFail($data['product_id']);
             $change = $data['type'] === 'spoilage' || ($data['direction'] ?? 'out') === 'out'
                 ? -(float) $data['quantity']
                 : (float) $data['quantity'];
-            if ((float) $product->stock_qty + $change < 0) {
+            if ($inventory->stockFor($store, (int) $product->id) + $change < 0) {
                 throw ValidationException::withMessages(['quantity' => ['The movement cannot reduce stock below zero.']]);
             }
-            $product->increment('stock_qty', $change);
+            $storeStock = $inventory->change($product, $store, $change);
             $product->refresh();
             InventoryLog::create([
+                'store_id' => $store->id,
                 'product_id' => $product->id,
                 'user_id' => $request->user()->id,
                 'type' => $data['type'],
                 'qty_change' => $change,
-                'qty_after' => $product->stock_qty,
+                'qty_after' => $storeStock,
                 'notes' => $data['notes'],
             ]);
         });
@@ -317,11 +377,23 @@ class PosAdminController extends Controller
         return back()->with('success', 'Inventory updated.');
     }
 
-    public function shifts(Request $request, EntitlementService $entitlements): Response
-    {
+    public function shifts(
+        Request $request,
+        EntitlementService $entitlements,
+        StoreAccessService $storeAccess,
+    ): Response {
         $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
+        $filters = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
+        ]);
+        $selectionPage = $this->storeSelectionPage($request, $storeAccess, '/shifts', 'Select a store for shifts');
+        if ($selectionPage !== null) {
+            return $selectionPage;
+        }
+        $store = $storeAccess->resolve($request->user(), $filters['store_uuid'] ?? null);
         $shifts = Shift::with('cashier')
             ->when($request->user()->role === 'tenant_user', fn ($query) => $query->where('cashier_id', $request->user()->id))
+            ->where('store_id', $store->id)
             ->latest('opened_at')
             ->paginate(30);
         $reportsLevel = $entitlements->planFor($tenant)->reports_level;
@@ -332,12 +404,20 @@ class PosAdminController extends Controller
         return Inertia::render('pos/Shifts', [
             'shifts' => $shifts,
             'reportsLevel' => $reportsLevel,
+            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
+            'selectedStoreUuid' => $store->store_uuid,
         ]);
     }
 
-    public function closeShift(Request $request, Shift $shift, PosPinService $pins): RedirectResponse
-    {
-        abort_unless($request->user()->role === 'tenant_admin' || $shift->cashier_id === $request->user()->id, 403);
+    public function closeShift(
+        Request $request,
+        Shift $shift,
+        PosPinService $pins,
+        StoreAccessService $storeAccess,
+    ): RedirectResponse {
+        abort_unless($request->user()->role === 'tenant_admin'
+            || ($storeAccess->storesFor($request->user())->whereKey($shift->store_id)->exists()
+                && ($request->user()->role === 'manager' || $shift->cashier_id === $request->user()->id)), 403);
         $data = $request->validate([
             'actual_cash' => ['required', 'numeric', 'min:0'],
             'pin' => ['required', 'digits_between:4,6'],
@@ -363,15 +443,22 @@ class PosAdminController extends Controller
         return back()->with('success', 'Shift closed.');
     }
 
-    public function sales(Request $request): Response
+    public function sales(Request $request, StoreAccessService $storeAccess): Response
     {
         $filters = $request->validate([
+            'store_uuid' => ['nullable', 'uuid', Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id)],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'status' => ['nullable', 'in:completed,voided'],
         ]);
+        $selectionPage = $this->storeSelectionPage($request, $storeAccess, '/sales', 'Select a store for sales');
+        if ($selectionPage !== null) {
+            return $selectionPage;
+        }
+        $store = $storeAccess->resolve($request->user(), $filters['store_uuid'] ?? null);
         $query = Sale::with(['cashier', 'items.assignedStaff', 'payments', 'voidedBy', 'customer', 'loyaltyTransactions'])
             ->when($request->user()->role === 'tenant_user', fn ($query) => $query->where('cashier_id', $request->user()->id))
+            ->where('store_id', $store->id)
             ->latest('sold_at');
         if (! empty($filters['from'])) {
             $query->whereDate('sold_at', '>=', $filters['from']);
@@ -391,6 +478,7 @@ class PosAdminController extends Controller
                 ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
                 ->join('users', 'users.id', '=', 'sale_items.assigned_staff_id')
                 ->where('sales.tenant_id', $request->user()->tenant_id)
+                ->where('sales.store_id', $store->id)
                 ->where('sales.status', 'completed')
                 ->when(! empty($filters['from']), fn ($query) => $query->whereDate('sales.sold_at', '>=', $filters['from']))
                 ->when(! empty($filters['to']), fn ($query) => $query->whereDate('sales.sold_at', '<=', $filters['to']))
@@ -444,13 +532,17 @@ class PosAdminController extends Controller
                 'receipt_address', 'receipt_contact', 'receipt_tin', 'receipt_footer_note', 'receipt_footer',
                 'receipt_paper_width',
             ]),
+            'stores' => $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']),
+            'selectedStoreUuid' => $store->store_uuid,
         ]);
     }
 
     public function logReceiptReprint(Request $request, Sale $sale, TenantAuditLogger $audit): RedirectResponse
     {
         abort_unless(
-            $request->user()->role !== 'tenant_user' || $sale->cashier_id === $request->user()->id,
+            $request->user()->role === 'tenant_admin'
+                || ($request->user()->stores()->whereKey($sale->store_id)->exists()
+                    && ($request->user()->role !== 'tenant_user' || $sale->cashier_id === $request->user()->id)),
             404,
         );
 
@@ -469,7 +561,9 @@ class PosAdminController extends Controller
     {
         abort_unless(in_array('service', StoreSetting::query()->first()?->enabled_modules ?? [], true), 403);
         abort_unless(
-            $request->user()->role === 'tenant_admin' || $saleItem->assigned_staff_id === $request->user()->id,
+            $request->user()->role === 'tenant_admin'
+                || ($request->user()->stores()->whereKey($saleItem->sale?->store_id)->exists()
+                    && $saleItem->assigned_staff_id === $request->user()->id),
             403,
         );
         $data = $request->validate(['service_status' => ['required', 'in:pending,ready,claimed']]);
@@ -659,12 +753,22 @@ class PosAdminController extends Controller
         return back()->with('success', 'Store settings saved.');
     }
 
-    public function users(): Response
+    public function users(Request $request, StoreAccessService $storeAccess): Response
     {
         $this->authorizeManagement();
 
         return Inertia::render('pos/Users', [
-            'users' => User::orderBy('name')->get(['id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at']),
+            'users' => User::with('stores:id,name,store_uuid')
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at'])
+                ->map(fn (User $user): array => [
+                    ...$user->only(['id', 'name', 'email', 'role', 'is_active', 'commission_rate', 'created_at']),
+                    'store_uuids' => $user->stores->pluck('store_uuid')->values(),
+                    'store_names' => $user->stores->pluck('name')->values(),
+                ]),
+            'stores' => $storeAccess->storesFor($request->user())
+                ->orderBy('name')
+                ->get(['id', 'store_uuid', 'name']),
             'enabledModules' => StoreSetting::query()->first()?->enabled_modules ?? [],
         ]);
     }
@@ -687,6 +791,21 @@ class PosAdminController extends Controller
             'clear_pin' => ['sometimes', 'boolean'],
             'clear_pos_pin' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
+            'store_uuids' => [
+                Rule::requiredIf(
+                    ($managedUser === null || $managedUser->role !== $request->input('role'))
+                    && $request->input('role') !== 'tenant_admin',
+                ),
+                'sometimes',
+                'array',
+                'min:1',
+            ],
+            'store_uuids.*' => [
+                'required',
+                'uuid',
+                'distinct',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id),
+            ],
         ]);
         $attributes = [
             'name' => $data['name'],
@@ -709,6 +828,25 @@ class PosAdminController extends Controller
         } else {
             $savedUser = User::create($attributes);
         }
+        $storeIds = $data['role'] === 'tenant_admin'
+            ? []
+            : (array_key_exists('store_uuids', $data)
+                ? Store::query()
+                    ->where('tenant_id', $request->user()->tenant_id)
+                    ->whereIn('store_uuid', $data['store_uuids'])
+                    ->pluck('id')
+                    ->mapWithKeys(fn (int $storeId): array => [
+                        $storeId => ['tenant_id' => $request->user()->tenant_id],
+                    ])
+                    ->all()
+                : $savedUser->stores()
+                    ->get()
+                    ->mapWithKeys(fn (Store $store): array => [
+                        $store->id => ['tenant_id' => $request->user()->tenant_id],
+                    ])
+                    ->all());
+        $savedUser->stores()->sync($storeIds);
+
         if (! empty($data['pos_pin'])) {
             $posPins->setPin($savedUser, $data['pos_pin']);
         } elseif ($request->boolean('clear_pos_pin')) {
@@ -716,6 +854,24 @@ class PosAdminController extends Controller
         }
 
         return back()->with('success', 'User saved.');
+    }
+
+    private function storeSelectionPage(
+        Request $request,
+        StoreAccessService $storeAccess,
+        string $destination,
+        string $title,
+    ): ?Response {
+        $stores = $storeAccess->storesFor($request->user())->orderBy('name')->get(['store_uuid', 'name']);
+        if ($request->query('store_uuid') !== null || $stores->count() <= 1) {
+            return null;
+        }
+
+        return Inertia::render('pos/StoreSelection', [
+            'stores' => $stores,
+            'destination' => $destination,
+            'title' => $title,
+        ]);
     }
 
     private function authorizeManagement(): void

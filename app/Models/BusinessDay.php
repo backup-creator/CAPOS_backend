@@ -12,7 +12,7 @@ class BusinessDay extends Model
     use BelongsToTenant;
 
     protected $fillable = [
-        'business_date', 'z_reading_number', 'status', 'opened_by', 'opened_at', 'closed_by', 'closed_at',
+        'store_id', 'business_date', 'z_reading_number', 'status', 'opened_by', 'opened_at', 'closed_by', 'closed_at',
         'opening_float_total', 'gross_sales', 'discounts_total', 'loyalty_discounts_total', 'net_sales',
         'cash_total', 'gcash_total', 'maya_total', 'expected_cash_total', 'actual_cash_total',
         'cash_variance_total', 'transactions_count', 'voided_count', 'first_receipt_no', 'last_receipt_no',
@@ -53,6 +53,11 @@ class BusinessDay extends Model
     public function shifts(): HasMany
     {
         return $this->hasMany(Shift::class);
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
     }
 
     public function sales(): HasMany

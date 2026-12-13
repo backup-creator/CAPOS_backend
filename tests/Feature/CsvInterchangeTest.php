@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Store;
 use App\Services\Csv\InventoryCsvService;
 use App\Services\Csv\SalesCsvService;
+use App\Services\StoreInventoryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -15,7 +17,12 @@ class CsvInterchangeTest extends TestCase
     public function test_inventory_export_has_exact_header_bom_and_crlf(): void
     {
         $tenantId = (int) DB::table('tenants')->where('slug', 'standard-demo')->value('id');
-        $csv = app(InventoryCsvService::class)->export($tenantId);
+        $store = Store::query()->where('tenant_id', $tenantId)->orderBy('id')->firstOrFail();
+        $csv = app(InventoryCsvService::class)->export(
+            $tenantId,
+            $store,
+            app(StoreInventoryService::class),
+        );
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
         $this->assertStringContainsString("\r\n", $csv);

@@ -17,6 +17,7 @@ use App\Models\ProductVariant;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -25,6 +26,8 @@ use App\Services\LoyaltyService;
 use App\Services\PosPinService;
 use App\Services\SaleTaxService;
 use App\Services\SaleVoidingService;
+use App\Services\StoreAccessService;
+use App\Services\StoreInventoryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,9 +42,20 @@ use Throwable;
 
 class SyncController extends Controller
 {
-    public function pull(Request $request): JsonResponse
-    {
-        $validated = $request->validate(['last_synced_at' => ['nullable', 'date']]);
+    public function pull(
+        Request $request,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'last_synced_at' => ['nullable', 'date'],
+            'store_uuid' => [
+                'nullable',
+                'uuid',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $request->user()->tenant_id),
+            ],
+        ]);
+        $store = $storeAccess->resolve($request->user(), $validated['store_uuid'] ?? null);
         $since = isset($validated['last_synced_at'])
             ? Carbon::parse($validated['last_synced_at'])->toDateTimeString()
             : null;
@@ -61,6 +75,10 @@ class SyncController extends Controller
                 $query->where('updated_at', '>=', $since);
             }
         })->get();
+        $products->each(fn (Product $product) => $product->setAttribute(
+            'stock_qty',
+            $inventory->stockFor($store, (int) $product->id),
+        ));
         $categories = Category::withTrashed()->get();
 
         $storeSettings = $settings->first();
@@ -83,6 +101,8 @@ class SyncController extends Controller
         return response()->json([
             'categories' => $categories,
             'products' => $products,
+            'store_uuid' => $store->store_uuid,
+            'stores' => $storeAccess->storesFor($request->user())->orderBy('id')->get(['store_uuid', 'name']),
             'product_variants' => ProductVariant::withTrashed()->when($since, $changed)->get(),
             'modifiers' => Modifier::withTrashed()->when($since, $changed)->get(),
             'store_settings' => $storeSettings,
@@ -93,7 +113,11 @@ class SyncController extends Controller
                     ->orderBy('name')
                     ->get(['id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits', 'privacy_consent_at'])
                 : [],
-            'staff' => User::where('is_active', true)->get(['id', 'name', 'role', 'pin_hash'])
+            'staff' => User::where('is_active', true)
+                ->where(fn ($query) => $query
+                    ->where('role', 'tenant_admin')
+                    ->orWhereHas('stores', fn ($storesQuery) => $storesQuery->whereKey($store->id)))
+                ->get(['id', 'name', 'role', 'pin_hash'])
                 ->map(fn (User $staff): array => [
                     'id' => $staff->id,
                     'name' => $staff->name,
@@ -104,11 +128,19 @@ class SyncController extends Controller
         ]);
     }
 
-    public function recordCartVoid(Request $request, PosPinService $pins): JsonResponse
-    {
+    public function recordCartVoid(
+        Request $request,
+        PosPinService $pins,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $user = $request->user();
         $data = $request->validate([
             'uuid' => ['required', 'uuid'],
+            'store_uuid' => [
+                'nullable',
+                'uuid',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $user->tenant_id),
+            ],
             'shift_uuid' => ['nullable', 'uuid'],
             'product_id' => ['required', 'integer', Rule::exists('products', 'id')->where('tenant_id', $user->tenant_id)],
             'product_name' => ['required', 'string', 'max:255'],
@@ -125,11 +157,14 @@ class SyncController extends Controller
             ],
             'manager_pin' => ['nullable', 'digits_between:4,6'],
         ]);
+        $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
         $settings = StoreSetting::query()->first();
         $authorizedBy = null;
         if (! empty($data['manager_pin'])) {
             $authorizedBy = $pins->matchingUsers($data['manager_pin'])
-                ->first(fn (User $candidate): bool => in_array($candidate->role, ['tenant_admin', 'manager'], true));
+                ->first(fn (User $candidate): bool => in_array($candidate->role, ['tenant_admin', 'manager'], true)
+                    && ($candidate->role === 'tenant_admin'
+                        || $storeAccess->storesFor($candidate)->whereKey($store->id)->exists()));
             if (! $authorizedBy) {
                 throw ValidationException::withMessages([
                     'manager_pin' => ['A valid active Manager or Owner PIN is required.'],
@@ -148,6 +183,12 @@ class SyncController extends Controller
         } elseif (in_array($user->role, ['tenant_admin', 'manager'], true)) {
             $authorizedBy = $user;
         }
+        if ($authorizedBy?->role === 'manager'
+            && ! $storeAccess->storesFor($authorizedBy)->whereKey($store->id)->exists()) {
+            throw ValidationException::withMessages([
+                'authorized_by_user_id' => ['The authorizing Manager is not assigned to this branch.'],
+            ]);
+        }
 
         if ($authorizedBy && empty($data['manager_pin']) && $authorizedBy->id !== $user->id) {
             throw ValidationException::withMessages([
@@ -165,23 +206,35 @@ class SyncController extends Controller
             ]);
         }
 
-        $log = $this->persistCartVoid($data, $user, $authorizedBy);
+        $log = $this->persistCartVoid($data, $user, $authorizedBy, $store);
 
         return response()->json(['cart_void' => $log]);
     }
 
-    public function quickStockIn(Request $request, PosPinService $pins): JsonResponse
-    {
+    public function quickStockIn(
+        Request $request,
+        PosPinService $pins,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ): JsonResponse {
         $user = $request->user();
         $data = $request->validate([
             'product_id' => ['required', 'integer', Rule::exists('products', 'id')->where('tenant_id', $user->tenant_id)],
+            'store_uuid' => [
+                'nullable',
+                'uuid',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $user->tenant_id),
+            ],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'manager_pin' => ['required', 'digits_between:4,6'],
             'batch_number' => ['nullable', 'string', 'max:255'],
             'expiry_date' => ['nullable', 'date'],
         ]);
+        $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
         $manager = $pins->matchingUsers($data['manager_pin'])
-            ->first(fn (User $candidate): bool => in_array($candidate->role, ['tenant_admin', 'manager'], true));
+            ->first(fn (User $candidate): bool => in_array($candidate->role, ['tenant_admin', 'manager'], true)
+                && ($candidate->role === 'tenant_admin'
+                    || $storeAccess->storesFor($candidate)->whereKey($store->id)->exists()));
         if (! $manager) {
             throw ValidationException::withMessages([
                 'manager_pin' => ['A valid active Manager or Owner PIN is required.'],
@@ -194,16 +247,18 @@ class SyncController extends Controller
             $data['expiry_date'] = null;
         }
 
-        $product = DB::transaction(function () use ($data, $manager, $user): Product {
+        $product = DB::transaction(function () use ($data, $manager, $user, $store, $inventory): Product {
             $product = Product::query()->lockForUpdate()->findOrFail($data['product_id']);
-            $product->increment('stock_qty', $data['quantity']);
+            $quantityAfter = $inventory->change($product, $store, (float) $data['quantity']);
             $product->refresh();
+            $product->setAttribute('stock_qty', $quantityAfter);
             InventoryLog::create([
+                'store_id' => $store->id,
                 'product_id' => $product->id,
                 'user_id' => $manager->id,
                 'type' => 'stock_in',
                 'qty_change' => $data['quantity'],
-                'qty_after' => $product->stock_qty,
+                'qty_after' => $quantityAfter,
                 'notes' => 'POS manager quick stock-in by '.$user->name,
                 'batch_number' => $data['batch_number'] ?? null,
                 'expiry_date' => $data['expiry_date'] ?? null,
@@ -215,8 +270,12 @@ class SyncController extends Controller
         return response()->json(['product' => $product]);
     }
 
-    public function push(Request $request, SaleTaxService $taxes): JsonResponse
-    {
+    public function push(
+        Request $request,
+        SaleTaxService $taxes,
+        StoreInventoryService $inventory,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $request->validate([
             'shifts' => ['sometimes', 'array'],
             'cash_movements' => ['sometimes', 'array'],
@@ -235,7 +294,7 @@ class SyncController extends Controller
         foreach ($request->input('shifts', []) as $index => $payload) {
             $uuid = is_array($payload) ? ($payload['uuid'] ?? (string) $index) : (string) $index;
             try {
-                $this->syncShift($payload, $user);
+                $this->syncShift($payload, $user, $storeAccess);
                 $synced['shifts'][] = $uuid;
                 $summaryShiftUuids[$uuid] = true;
             } catch (ValidationException $exception) {
@@ -262,7 +321,7 @@ class SyncController extends Controller
         foreach ($request->input('sales', []) as $index => $payload) {
             $uuid = is_array($payload) ? ($payload['uuid'] ?? (string) $index) : (string) $index;
             try {
-                $sale = $this->syncSale($payload, $user, $taxes);
+                $sale = $this->syncSale($payload, $user, $taxes, $inventory, $storeAccess);
                 $synced['sales'][] = $uuid;
                 $dailyOrderNumbers[$uuid] = $sale->daily_order_no;
                 $saleIds[$uuid] = $sale->id;
@@ -294,7 +353,7 @@ class SyncController extends Controller
         foreach ($request->input('cart_voids', []) as $index => $payload) {
             $uuid = is_array($payload) ? ($payload['uuid'] ?? (string) $index) : (string) $index;
             try {
-                $this->syncCartVoid($payload, $user);
+                $this->syncCartVoid($payload, $user, $storeAccess);
                 $synced['cart_voids'][] = $uuid;
             } catch (ValidationException $exception) {
                 $errors['cart_voids'][] = ['uuid' => $uuid, 'message' => collect($exception->errors())->flatten()->implode(' ')];
@@ -325,10 +384,15 @@ class SyncController extends Controller
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function syncCartVoid(array $payload, User $user): PosCartVoidLog
+    private function syncCartVoid(array $payload, User $user, StoreAccessService $storeAccess): PosCartVoidLog
     {
         $data = Validator::make($payload, [
             'uuid' => ['required', 'uuid'],
+            'store_uuid' => [
+                'nullable',
+                'uuid',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $user->tenant_id),
+            ],
             'shift_uuid' => ['nullable', 'uuid'],
             'product_id' => ['required', 'integer', Rule::exists('products', 'id')->where('tenant_id', $user->tenant_id)],
             'product_name' => ['required', 'string', 'max:255'],
@@ -345,6 +409,7 @@ class SyncController extends Controller
             ],
             'offline_authorized' => ['sometimes', 'boolean'],
         ])->validate();
+        $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
         $authorizedBy = null;
         if (! empty($data['authorized_by_user_id'])) {
             $authorizedBy = User::query()->whereKey($data['authorized_by_user_id'])
@@ -356,6 +421,12 @@ class SyncController extends Controller
                     'authorized_by_user_id' => ['The authorizing user must be an active Manager or Owner.'],
                 ]);
             }
+        }
+        if ($authorizedBy?->role === 'manager'
+            && ! $storeAccess->storesFor($authorizedBy)->whereKey($store->id)->exists()) {
+            throw ValidationException::withMessages([
+                'authorized_by_user_id' => ['The authorizing Manager is not assigned to this branch.'],
+            ]);
         }
 
         $settings = StoreSetting::query()->first();
@@ -371,16 +442,18 @@ class SyncController extends Controller
             ]);
         }
 
-        return $this->persistCartVoid($data, $user, $authorizedBy);
+        return $this->persistCartVoid($data, $user, $authorizedBy, $store);
     }
 
     /**
      * @param  array<string, mixed>  $data
      */
-    private function persistCartVoid(array $data, User $cashier, ?User $authorizedBy): PosCartVoidLog
+    private function persistCartVoid(array $data, User $cashier, ?User $authorizedBy, Store $store): PosCartVoidLog
     {
         $existing = PosCartVoidLog::query()->where('uuid', $data['uuid'])->first();
         if ($existing) {
+            abort_unless((int) $existing->store_id === (int) $store->id, 404);
+
             return $existing;
         }
 
@@ -393,18 +466,35 @@ class SyncController extends Controller
 
         $shift = ! empty($data['shift_uuid'])
             ? Shift::query()->where('uuid', $data['shift_uuid'])->firstOrFail()
-            : Shift::query()->where('cashier_id', $cashier->id)->where('status', 'open')->latest('opened_at')->first();
-        if ($shift && $shift->cashier_id !== $cashier->id
-            && ! in_array($cashier->role, ['tenant_admin', 'manager'], true)) {
+            : Shift::query()
+                ->where('store_id', $store->id)
+                ->where('cashier_id', $cashier->id)
+                ->where('status', 'open')
+                ->latest('opened_at')
+                ->first();
+        if ($shift && $shift->store_id !== null && (int) $shift->store_id !== (int) $store->id) {
             abort(404);
+        }
+        if ($shift && $cashier->role !== 'tenant_admin'
+            && (! $cashier->stores()->whereKey($store->id)->exists()
+                || ($cashier->role !== 'manager' && (int) $shift->cashier_id !== (int) $cashier->id))) {
+            abort(404);
+        }
+        if ($shift && $shift->store_id === null) {
+            $shift->update(['store_id' => $store->id]);
         }
 
         $businessDay = $shift?->business_day_id
             ? BusinessDay::query()->find($shift->business_day_id)
-            : BusinessDay::query()->where('status', 'open')->latest('opened_at')->first();
+            : BusinessDay::query()
+                ->where('store_id', $store->id)
+                ->where('status', 'open')
+                ->latest('opened_at')
+                ->first();
 
         return PosCartVoidLog::create([
             'uuid' => $data['uuid'],
+            'store_id' => $store->id,
             'business_day_id' => $businessDay?->id,
             'shift_id' => $shift?->id,
             'cashier_user_id' => $cashier->id,
@@ -420,10 +510,11 @@ class SyncController extends Controller
         ]);
     }
 
-    private function syncShift(array $payload, User $user): Shift
+    private function syncShift(array $payload, User $user, StoreAccessService $storeAccess): Shift
     {
         Validator::make($payload, [
             'uuid' => ['required', 'uuid'],
+            'store_uuid' => ['nullable', 'uuid'],
             'opened_at' => ['required', 'date'],
             'opening_cash' => ['required', 'numeric', 'min:0'],
             'closed_at' => ['nullable', 'date'],
@@ -443,24 +534,51 @@ class SyncController extends Controller
             'notes' => ['nullable', 'string'],
         ])->validate();
 
-        return DB::transaction(function () use ($payload, $user): Shift {
+        return DB::transaction(function () use ($payload, $user, $storeAccess): Shift {
             $cashierId = (int) ($payload['cashier_id'] ?? $user->id);
             if ($cashierId !== $user->id && $user->role !== 'tenant_admin') {
                 throw ValidationException::withMessages(['cashier_id' => ['You cannot sync a shift for another team member.']]);
             }
+            $requestedStoreUuid = $payload['store_uuid'] ?? null;
             $shift = Shift::where('uuid', $payload['uuid'])->lockForUpdate()->first();
+            $store = $shift?->store_id !== null
+                ? Store::query()->whereKey($shift->store_id)->where('tenant_id', $user->tenant_id)->firstOrFail()
+                : $storeAccess->resolve($user, $requestedStoreUuid);
+            if ($requestedStoreUuid !== null && $requestedStoreUuid !== $store->store_uuid) {
+                throw ValidationException::withMessages(['store_uuid' => ['The shift branch cannot be changed.']]);
+            }
+            if ($shift !== null && $shift->store_id === null) {
+                $shift->update(['store_id' => $store->id]);
+            }
             if (! $shift) {
                 if (Shift::query()->where('cashier_id', $cashierId)->where('status', 'open')->exists()) {
                     throw ValidationException::withMessages(['shift' => ['This team member already has an open shift.']]);
                 }
-                $businessDay = isset($payload['business_day_id'])
-                    ? BusinessDay::query()->whereKey($payload['business_day_id'])->firstOrFail()
-                    : BusinessDay::query()->where('status', 'open')->lockForUpdate()->first();
-                if (! $businessDay) {
-                    throw ValidationException::withMessages(['business_day' => ['Start the business day before syncing a cashier shift.']]);
+                if (isset($payload['business_day_id'])) {
+                    $businessDay = BusinessDay::query()
+                        ->whereKey($payload['business_day_id'])
+                        ->where('store_id', $store->id)
+                        ->first();
+                    if (! $businessDay) {
+                        throw ValidationException::withMessages([
+                            'business_day_id' => ['The business day does not belong to the selected store.'],
+                        ]);
+                    }
+                } else {
+                    $businessDay = BusinessDay::query()
+                        ->where('store_id', $store->id)
+                        ->where('status', 'open')
+                        ->lockForUpdate()
+                        ->first();
+                    if (! $businessDay) {
+                        throw ValidationException::withMessages([
+                            'business_day' => ['Start the business day before syncing a cashier shift.'],
+                        ]);
+                    }
                 }
                 $shift = Shift::create([
                     'uuid' => $payload['uuid'],
+                    'store_id' => $store->id,
                     'cashier_id' => $cashierId,
                     'business_day_id' => $businessDay->id,
                     'device_name' => $payload['device_name'] ?? null,
@@ -536,11 +654,21 @@ class SyncController extends Controller
         });
     }
 
-    private function syncSale(array $payload, User $user, SaleTaxService $taxes): Sale
-    {
+    private function syncSale(
+        array $payload,
+        User $user,
+        SaleTaxService $taxes,
+        StoreInventoryService $inventory,
+        StoreAccessService $storeAccess,
+    ): Sale {
         Validator::make($payload, [
             'uuid' => ['required', 'uuid'],
             'shift_uuid' => ['required', 'uuid'],
+            'store_uuid' => [
+                'nullable',
+                'uuid',
+                Rule::exists('stores', 'store_uuid')->where('tenant_id', $user->tenant_id),
+            ],
             'order_number' => ['required', 'string', 'max:255'],
             'subtotal' => ['required', 'numeric', 'min:0'],
             'discount_amount' => ['nullable', 'numeric', 'min:0'],
@@ -620,9 +748,13 @@ class SyncController extends Controller
             }
         }
 
-        return DB::transaction(function () use ($payload, $user, $taxes): Sale {
+        return DB::transaction(function () use ($payload, $user, $taxes, $inventory, $storeAccess): Sale {
             $existing = Sale::where('uuid', $payload['uuid'])->lockForUpdate()->first();
             if ($existing) {
+                if ($user->role !== 'tenant_admin'
+                    && ! $user->stores()->whereKey($existing->store_id)->exists()) {
+                    abort(404);
+                }
                 if (($payload['status'] ?? 'completed') === 'voided' && $existing->status !== 'voided') {
                     app(SaleVoidingService::class)->void($existing, $payload['manager_pin'], $payload['void_reason'], $user);
                 }
@@ -635,6 +767,26 @@ class SyncController extends Controller
             );
 
             $shift = Shift::where('uuid', $payload['shift_uuid'])->lockForUpdate()->firstOrFail();
+            $store = $shift->store_id === null
+                ? $storeAccess->resolve($user, $payload['store_uuid'] ?? null)
+                : Store::query()
+                    ->whereKey($shift->store_id)
+                    ->where('tenant_id', $user->tenant_id)
+                    ->firstOrFail();
+            if (isset($payload['store_uuid']) && $payload['store_uuid'] !== $store->store_uuid) {
+                throw ValidationException::withMessages([
+                    'store_uuid' => ['The sale branch must match the shift branch.'],
+                ]);
+            }
+            if ($shift->store_id === null) {
+                $shift->update(['store_id' => $store->id]);
+            }
+            if ($user->role !== 'tenant_admin'
+                && ! $user->stores()->whereKey($store->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'shift' => ['This shift belongs to a branch you cannot access.'],
+                ]);
+            }
             if ($shift->status === 'closed'
                 && (bool) $shift->is_v15_immutable
                 && $shift->z_snapshot_json !== null) {
@@ -663,7 +815,7 @@ class SyncController extends Controller
             if (! ($settings?->allow_negative_stock ?? false)) {
                 foreach ($requestedQuantities as $productId => $quantity) {
                     $product = $products[$productId];
-                    if ($product->track_inventory && $quantity > (float) $product->stock_qty) {
+                    if ($product->track_inventory && $quantity > $inventory->stockFor($store, (int) $productId)) {
                         throw ValidationException::withMessages([
                             'sale_items' => ["Insufficient stock for {$product->name}."],
                         ]);
@@ -683,6 +835,7 @@ class SyncController extends Controller
 
             $sale = Sale::create([
                 'uuid' => $payload['uuid'],
+                'store_id' => $store->id,
                 'shift_id' => $shift->id,
                 'business_day_id' => $shift->business_day_id,
                 'cashier_id' => $shift->cashier_id,
@@ -736,15 +889,16 @@ class SyncController extends Controller
                 ]);
 
                 if ($product->track_inventory) {
-                    $product->decrement('stock_qty', $item['quantity']);
+                    $storeStock = $inventory->change($product, $store, -(float) $item['quantity']);
                     $product->refresh();
                     InventoryLog::create([
+                        'store_id' => $store->id,
                         'product_id' => $product->id,
                         'user_id' => $user->id,
                         'reference_uuid' => $sale->uuid,
                         'type' => 'sale',
                         'qty_change' => -$item['quantity'],
-                        'qty_after' => $product->stock_qty,
+                        'qty_after' => $storeStock,
                         'notes' => 'Sale '.$sale->order_number,
                     ]);
                 }
@@ -794,7 +948,13 @@ class SyncController extends Controller
 
     private function canManageShift(User $user, Shift $shift): bool
     {
-        return in_array($user->role, ['tenant_admin', 'manager'], true) || $shift->cashier_id === $user->id;
+        if ($user->role === 'tenant_admin') {
+            return true;
+        }
+
+        return $shift->store_id !== null
+            && $user->stores()->whereKey($shift->store_id)->exists()
+            && ($user->role === 'manager' || $shift->cashier_id === $user->id);
     }
 
     private function nextDailyOrderNumber(Shift $shift): ?int

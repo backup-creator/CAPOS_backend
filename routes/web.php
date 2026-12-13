@@ -15,9 +15,12 @@ use App\Http\Controllers\MobileAdminBridgeController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PosAdminController;
 use App\Http\Controllers\PosTerminalController;
+use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Services\EntitlementService;
 use App\Services\LoyaltyService;
+use App\Services\StoreAccessService;
+use App\Services\StoreInventoryService;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
@@ -44,6 +47,12 @@ Route::get('/mobile-bridge/login', [MobileAdminBridgeController::class, 'login']
     ->middleware('throttle:20,1')->name('mobile-bridge.login');
 
 Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function () {
+    Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
+    Route::post('/workspaces', [WorkspaceController::class, 'store'])
+        ->middleware(['plan.entitlement:max_workspaces', 'plan.entitlement:max_stores'])
+        ->name('workspaces.store');
+    Route::post('/workspaces/switch', [WorkspaceController::class, 'switch'])->name('workspaces.switch');
+
     Route::get('/billing', [BillingController::class, 'index'])->name('billing');
     Route::post('/billing/plan', [BillingController::class, 'selectPlan'])
         ->middleware('throttle:10,1')->name('billing.plan');
@@ -58,12 +67,20 @@ Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(func
     Route::get('reports', [CloudHqWebController::class, 'reports'])->name('cloudhq.reports');
     Route::redirect('settings', '/store-settings')->name('cloudhq.settings');
     Route::get('pos', fn () => redirect()->route('dashboard'))->name('pos.redirect');
-    Route::get('pos/terminal', function () {
+    Route::get('pos/terminal', function (
+        PosTerminalController $terminal,
+        EntitlementService $entitlements,
+        LoyaltyService $loyalty,
+        StoreAccessService $storeAccess,
+        StoreInventoryService $inventory,
+    ) {
         if (config('capos.legacy_pos_compatibility', false)) {
-            return app(PosTerminalController::class)->index(
+            return $terminal->index(
                 request(),
-                app(EntitlementService::class),
-                app(LoyaltyService::class),
+                $entitlements,
+                $loyalty,
+                $storeAccess,
+                $inventory,
             );
         }
 

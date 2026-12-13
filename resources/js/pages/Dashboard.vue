@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 type Metric = { gross_sales: number; net_profit?: number; cash_sales: number; ewallet_sales: number; transaction_count: number };
 type Shift = { cashier: { name: string }; opened_at: string; opening_cash: number } | null;
@@ -8,7 +8,7 @@ type Product = { product_name: string; quantity_sold: number; sales_total: numbe
 type StockItem = { id: number; name: string; stock_qty: string; unit_name: string; low_stock_threshold: string };
 type ExpiringItem = { product_name: string; batch_number: string | null; expiry_date: string; quantity: string };
 
-defineProps<{
+const props = defineProps<{
     metrics: Metric;
     activeShift: Shift;
     topProducts: Product[];
@@ -18,12 +18,20 @@ defineProps<{
     canViewProfit: boolean;
     enabledModules: string[];
     expiringSoon: ExpiringItem[];
+    stores: Array<{ store_uuid: string; name: string }>;
+    selectedStoreUuid: string;
 }>();
 
 const peso = (value: number | string) =>
     new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(value || 0));
 const page = usePage<{ auth: { user: { role: string } } }>();
 const hasExpiry = page.props.auth.user.role === 'tenant_admin';
+function selectStore(storeUuid: string) {
+    router.get('/dashboard', { store_uuid: storeUuid }, { preserveScroll: true, replace: true });
+}
+function branchHref(path: string): string {
+    return `${path}?store_uuid=${encodeURIComponent(props.selectedStoreUuid)}`;
+}
 </script>
 
 <template>
@@ -36,11 +44,19 @@ const hasExpiry = page.props.auth.user.role === 'tenant_admin';
                     <h1 class="mt-2 text-3xl font-semibold tracking-tight">Today's overview</h1>
                     <p class="mt-1 text-sm text-muted-foreground">Sales and operations for today.</p>
                 </div>
-                <nav v-if="page.props.auth.user.role === 'tenant_admin'" class="flex flex-wrap gap-2" aria-label="Quick actions">
-                    <Link href="/pos/terminal" class="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Open POS terminal</Link>
-                    <Link href="/products" class="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Add product</Link>
-                    <Link href="/sales" class="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">View reports</Link>
-                </nav>
+                <div class="flex flex-wrap items-end gap-2">
+                    <label v-if="props.stores.length > 1" class="grid gap-1 text-sm">
+                        Branch
+                        <select :value="props.selectedStoreUuid" class="min-h-11 rounded-lg border border-border bg-card px-3" @change="selectStore(($event.target as HTMLSelectElement).value)">
+                            <option v-for="store in props.stores" :key="store.store_uuid" :value="store.store_uuid">{{ store.name }}</option>
+                        </select>
+                    </label>
+                    <nav v-if="page.props.auth.user.role === 'tenant_admin'" class="flex flex-wrap gap-2" aria-label="Quick actions">
+                        <Link :href="branchHref('/pos/terminal')" class="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Open POS terminal</Link>
+                        <Link :href="branchHref('/products')" class="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Add product</Link>
+                        <Link :href="branchHref('/sales')" class="inline-flex min-h-11 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">View reports</Link>
+                    </nav>
+                </div>
             </header>
 
             <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -70,7 +86,7 @@ const hasExpiry = page.props.auth.user.role === 'tenant_admin';
                             <h2 class="text-lg font-semibold tracking-tight">Top-selling products</h2>
                             <p class="text-sm text-muted-foreground">Completed sales today</p>
                         </div>
-                        <Link href="/sales" class="inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">View sales</Link>
+                        <Link :href="branchHref('/sales')" class="inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">View sales</Link>
                     </div>
                     <div v-if="topProducts.length" class="mt-4 divide-y">
                         <div v-for="(product, index) in topProducts" :key="product.product_name" class="flex items-center justify-between py-3">
@@ -95,7 +111,7 @@ const hasExpiry = page.props.auth.user.role === 'tenant_admin';
                         <p class="mt-3 text-sm">Opening cash: <strong>{{ peso(activeShift.opening_cash) }}</strong></p>
                     </template>
                     <p v-else class="mt-3 text-sm text-muted-foreground">There is no open shift.</p>
-                    <Link href="/shifts" class="mt-4 inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Shift history</Link>
+                    <Link :href="branchHref('/shifts')" class="mt-4 inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Shift history</Link>
                 </article>
             </section>
 

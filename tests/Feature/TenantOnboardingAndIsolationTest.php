@@ -65,12 +65,7 @@ test('rejects cross-tenant store, product, sale, usage, invoice, and export acce
     $adminA = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
     $adminB = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
     $tokenA = $adminA->createToken('tenant-a-isolation')->plainTextToken;
-    $storeA = Store::create([
-        'tenant_id' => $tenantA->id,
-        'store_uuid' => (string) Str::uuid(),
-        'name' => 'Tenant A Store',
-        'tax_regime' => 'NON_VAT',
-    ]);
+    $storeA = Store::query()->where('tenant_id', $tenantA->id)->orderBy('id')->firstOrFail();
     $storeB = Store::create([
         'tenant_id' => $tenantB->id,
         'store_uuid' => (string) Str::uuid(),

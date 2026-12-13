@@ -6,13 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\BusinessDay;
 use App\Models\DrawerMovement;
 use App\Models\Shift;
-use App\Models\Store;
-use App\Models\StoreSetting;
-use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Accounting\Money;
 use App\Services\Accounting\ZSnapshotBuilder;
 use App\Services\PosPinService;
+use App\Services\StoreAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,8 +19,12 @@ use Illuminate\Validation\ValidationException;
 
 class PosShiftController extends Controller
 {
-    public function start(Request $request, PosPinService $pins, Money $money): JsonResponse
-    {
+    public function start(
+        Request $request,
+        PosPinService $pins,
+        Money $money,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $data = $request->validate([
             'uuid' => ['required', 'uuid'],
             'pin' => ['required', 'digits_between:4,6'],
@@ -39,36 +41,21 @@ class PosShiftController extends Controller
         $cashierId = (int) ($data['cashier_id'] ?? $request->user()->id);
         $this->authorizeCashierSelection($request->user(), $cashierId);
         $cashier = $this->requirePinMatch($pins, $data['pin'], $cashierId);
-
-        $store = Store::query()
-            ->where('tenant_id', $request->user()->tenant_id)
-            ->when($request->filled('store_uuid'), fn ($query) => $query->where('store_uuid', $request->string('store_uuid')->toString()))
-            ->orderBy('id')
-            ->first();
-        if (! $store) {
-            if (! $request->filled('store_uuid')) {
-                $tenant = Tenant::query()->findOrFail($request->user()->tenant_id);
-                $settings = StoreSetting::query()->first();
-                $store = Store::create([
-                    'tenant_id' => $tenant->id,
-                    'store_uuid' => (string) $tenant->uuid,
-                    'name' => $tenant->name,
-                    'tax_regime' => $settings?->vat_registered ? 'VAT_REGISTERED' : 'NON_VAT',
-                    'vat_rate' => $settings?->vat_rate ?? 12,
-                    'vat_registered' => (bool) ($settings?->vat_registered ?? false),
-                    'allow_negative_stock' => (bool) ($settings?->allow_negative_stock ?? false),
-                    'require_pin_for_line_void' => (bool) ($settings?->require_pin_for_line_void ?? true),
-                ]);
-            }
-        }
-        if (! $store) {
-            abort(403, 'The store_uuid does not belong to the authenticated tenant.');
+        $store = $storeAccess->resolve(
+            $request->user(),
+            $request->filled('store_uuid') ? $request->string('store_uuid')->toString() : null,
+        );
+        if ($cashier->role !== 'tenant_admin'
+            && ! $storeAccess->storesFor($cashier)->whereKey($store->id)->exists()) {
+            abort(404, 'Store not found.');
         }
 
         $shift = DB::transaction(function () use ($data, $cashier, $store, $money): Shift {
             $existing = Shift::query()->where('uuid', $data['uuid'])->lockForUpdate()->first();
             if ($existing) {
-                if ($existing->cashier_id !== $cashier->id || $existing->status !== 'open') {
+                if ($existing->cashier_id !== $cashier->id
+                    || (int) $existing->store_id !== (int) $store->id
+                    || $existing->status !== 'open') {
                     throw ValidationException::withMessages(['shift' => ['This shift reference is already in use.']]);
                 }
                 DrawerMovement::query()->firstOrCreate([
@@ -91,7 +78,11 @@ class PosShiftController extends Controller
                 return $existing;
             }
 
-            $businessDay = BusinessDay::query()->where('status', 'open')->lockForUpdate()->first();
+            $businessDay = BusinessDay::query()
+                ->where('store_id', $store->id)
+                ->where('status', 'open')
+                ->lockForUpdate()
+                ->first();
             if (! $businessDay) {
                 throw ValidationException::withMessages([
                     'business_day' => ['Start the business day before opening a cashier shift.'],
@@ -158,6 +149,10 @@ class PosShiftController extends Controller
 
         $shift = DB::transaction(function () use ($request, $data, $pins, $uuid, $snapshotBuilder): Shift {
             $shift = Shift::query()->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+            if ($request->user()->role !== 'tenant_admin'
+                && ! $request->user()->stores()->whereKey($shift->store_id)->exists()) {
+                abort(404);
+            }
             if ($shift->status === 'closed') {
                 throw ValidationException::withMessages(['shift' => ['This shift is already closed.']]);
             }

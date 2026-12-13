@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\TenantContext;
@@ -59,6 +60,43 @@ class BusinessDayTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('business_day');
     }
 
+    public function test_two_stores_can_open_and_close_business_days_independently_on_the_same_date(): void
+    {
+        [$admin] = $this->standardUsers();
+        $stores = collect(['Main Branch', 'Second Branch'])->map(fn (string $name): Store => Store::create([
+            'tenant_id' => $admin->tenant_id,
+            'store_uuid' => (string) Str::uuid(),
+            'name' => $name,
+            'tax_regime' => 'NON_VAT',
+        ]));
+
+        foreach ($stores as $store) {
+            $this->actingAs($admin)->postJson('/api/pos/business-day/start', [
+                'pin' => '123456',
+                'store_uuid' => $store->store_uuid,
+            ])->assertCreated()
+                ->assertJsonPath('business_day.store_uuid', $store->store_uuid)
+                ->assertJsonPath('business_day.status', 'open');
+        }
+
+        foreach ($stores as $store) {
+            $this->actingAs($admin)->postJson('/api/pos/business-day/end', [
+                'pin' => '123456',
+                'store_uuid' => $store->store_uuid,
+            ])->assertOk()
+                ->assertJsonPath('business_day.status', 'closed');
+        }
+
+        $this->assertSame(
+            2,
+            BusinessDay::query()
+                ->whereIn('store_id', $stores->pluck('id'))
+                ->whereDate('business_date', today(config('app.timezone')))
+                ->where('status', 'closed')
+                ->count(),
+        );
+    }
+
     public function test_x_reading_and_z_reading_snapshot_totals_and_next_day_resets_live_totals(): void
     {
         [$admin, $cashier] = $this->standardUsers();
@@ -71,6 +109,7 @@ class BusinessDayTest extends TestCase
 
         $shift = Shift::create([
             'uuid' => (string) Str::uuid(),
+            'store_id' => Store::query()->where('tenant_id', $admin->tenant_id)->orderBy('id')->value('id'),
             'cashier_id' => $cashier->id,
             'business_day_id' => $businessDay->id,
             'opened_at' => now(),

@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\BusinessDayReadingService;
 use App\Services\PosPinService;
+use App\Services\StoreAccessService;
 use App\Services\TenantAuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,42 +21,59 @@ use Inertia\Response;
 
 class PosBusinessDayController extends Controller
 {
-    public function current(Request $request, BusinessDayReadingService $readings): JsonResponse
-    {
+    public function current(
+        Request $request,
+        BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
+        $data = $request->validate([
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
+        ]);
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
         $tenantId = (int) $request->user()->tenant_id;
-        $businessDay = BusinessDay::query()->where('status', 'open')->latest('opened_at')->first();
+        $businessDay = BusinessDay::query()
+            ->where('store_id', $store->id)
+            ->where('status', 'open')
+            ->latest('opened_at')
+            ->first();
 
         return response()->json([
             'business_day' => $businessDay
                 ? $readings->readingPayload($businessDay, $readings->businessDayTotals($businessDay))
                 : null,
-            'latest_z_reading' => $readings->latestZReading($tenantId),
+            'latest_z_reading' => $readings->latestZReading($tenantId, (int) $store->id),
             'business_date_today' => now(config('app.timezone'))->toDateString(),
             'generated_at' => now()->toIso8601String(),
         ]);
     }
 
-    public function start(Request $request, PosPinService $pins): JsonResponse
-    {
+    public function start(
+        Request $request,
+        PosPinService $pins,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $this->authorizeManager($request);
         $data = $request->validate([
             'pin' => ['required', 'digits_between:4,6'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
         ]);
         $manager = $this->requireManagerPin($pins, $data['pin']);
         $tenantId = (int) $request->user()->tenant_id;
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
         $businessDate = now(config('app.timezone'))->toDateString();
 
-        $businessDay = DB::transaction(function () use ($tenantId, $businessDate, $manager, $data): BusinessDay {
+        $businessDay = DB::transaction(function () use ($tenantId, $store, $businessDate, $manager, $data): BusinessDay {
             Tenant::query()->whereKey($tenantId)->lockForUpdate()->firstOrFail();
-            if (BusinessDay::query()->where('status', 'open')->lockForUpdate()->exists()) {
+            if (BusinessDay::query()->where('store_id', $store->id)->where('status', 'open')->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['business_day' => ['A business day is already open.']]);
             }
-            if (BusinessDay::query()->whereDate('business_date', $businessDate)->exists()) {
+            if (BusinessDay::query()->where('store_id', $store->id)->whereDate('business_date', $businessDate)->exists()) {
                 throw ValidationException::withMessages(['business_day' => ['A business day has already been opened and closed for today.']]);
             }
 
             return BusinessDay::create([
+                'store_id' => $store->id,
                 'business_date' => $businessDate,
                 'status' => 'open',
                 'opened_by' => $manager->id,
@@ -64,19 +82,26 @@ class PosBusinessDayController extends Controller
             ]);
         });
 
-        return response()->json(['business_day' => $businessDay], 201);
+        return response()->json([
+            'business_day' => [
+                ...$businessDay->toArray(),
+                'store_uuid' => $store->store_uuid,
+            ],
+        ], 201);
     }
 
     public function reopen(
         Request $request,
         PosPinService $pins,
         BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
         TenantAuditLogger $audit,
     ): JsonResponse {
         $this->authorizeManager($request);
         $data = $request->validate([
             'pin' => ['required', 'digits_between:4,6'],
             'reason' => ['required', 'string', 'min:5', 'max:500'],
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
         ]);
         $data['reason'] = trim($data['reason']);
         if (mb_strlen($data['reason']) < 5) {
@@ -86,16 +111,18 @@ class PosBusinessDayController extends Controller
         }
         $manager = $this->requireManagerPin($pins, $data['pin']);
         $tenantId = (int) $request->user()->tenant_id;
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
         $businessDate = now(config('app.timezone'))->toDateString();
 
-        $businessDay = DB::transaction(function () use ($request, $data, $manager, $readings, $audit, $tenantId, $businessDate): BusinessDay {
+        $businessDay = DB::transaction(function () use ($request, $data, $manager, $readings, $audit, $tenantId, $store, $businessDate): BusinessDay {
             Tenant::query()->whereKey($tenantId)->lockForUpdate()->firstOrFail();
-            if (BusinessDay::query()->where('tenant_id', $tenantId)->where('status', 'open')->lockForUpdate()->exists()) {
+            if (BusinessDay::query()->where('tenant_id', $tenantId)->where('store_id', $store->id)->where('status', 'open')->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['business_day' => ['A business day is already open.']]);
             }
 
             $businessDay = BusinessDay::query()
                 ->where('tenant_id', $tenantId)
+                ->where('store_id', $store->id)
                 ->whereDate('business_date', $businessDate)
                 ->where('status', 'closed')
                 ->whereNotNull('z_reading_number')
@@ -144,6 +171,8 @@ class PosBusinessDayController extends Controller
 
             $audit->record('business_day.reopened', $tenantId, $manager->id, [
                 'business_day_id' => $businessDay->id,
+                'store_id' => $store->id,
+                'store_uuid' => $store->store_uuid,
                 'business_date' => $businessDate,
                 'z_reading_number' => (int) $businessDay->z_reading_number,
                 'reason' => trim($data['reason']),
@@ -168,15 +197,26 @@ class PosBusinessDayController extends Controller
 
         return response()->json([
             'business_day' => $readings->readingPayload($businessDay, $readings->businessDayTotals($businessDay)),
-            'latest_z_reading' => $readings->latestZReading($tenantId),
+            'latest_z_reading' => $readings->latestZReading($tenantId, (int) $store->id),
             'business_date_today' => now(config('app.timezone'))->toDateString(),
             'reopened_by' => $manager->only(['id', 'name']),
         ]);
     }
 
-    public function zReadingPreview(BusinessDayReadingService $readings): JsonResponse
-    {
-        $businessDay = BusinessDay::query()->where('status', 'open')->latest('opened_at')->first();
+    public function zReadingPreview(
+        Request $request,
+        BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
+        $data = $request->validate([
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
+        ]);
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
+        $businessDay = BusinessDay::query()
+            ->where('store_id', $store->id)
+            ->where('status', 'open')
+            ->latest('opened_at')
+            ->first();
         if (! $businessDay) {
             throw ValidationException::withMessages(['business_day' => ['Start a business day before preparing an end-of-day reading.']]);
         }
@@ -193,17 +233,27 @@ class PosBusinessDayController extends Controller
         ]);
     }
 
-    public function end(Request $request, PosPinService $pins, BusinessDayReadingService $readings): JsonResponse
-    {
+    public function end(
+        Request $request,
+        PosPinService $pins,
+        BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
         $this->authorizeManager($request);
         $data = $request->validate([
             'pin' => ['required', 'digits_between:4,6'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
         ]);
         $manager = $this->requireManagerPin($pins, $data['pin']);
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
 
-        $businessDay = DB::transaction(function () use ($data, $manager, $readings): BusinessDay {
-            $businessDay = BusinessDay::query()->where('status', 'open')->lockForUpdate()->firstOrFail();
+        $businessDay = DB::transaction(function () use ($data, $manager, $readings, $store): BusinessDay {
+            $businessDay = BusinessDay::query()
+                ->where('store_id', $store->id)
+                ->where('status', 'open')
+                ->lockForUpdate()
+                ->firstOrFail();
             $openShifts = Shift::query()->where('business_day_id', $businessDay->id)
                 ->where('status', 'open')->lockForUpdate()->count();
             if ($openShifts > 0) {
@@ -230,19 +280,31 @@ class PosBusinessDayController extends Controller
                 'cash_total', 'gcash_total', 'maya_total', 'expected_cash_total', 'actual_cash_total',
                 'cash_variance_total', 'transactions_count', 'voided_count', 'first_receipt_no', 'last_receipt_no',
             ])),
-            'latest_z_reading' => $readings->latestZReading((int) $request->user()->tenant_id),
+            'latest_z_reading' => $readings->latestZReading(
+                (int) $request->user()->tenant_id,
+                (int) $store->id,
+            ),
             'business_date_today' => now(config('app.timezone'))->toDateString(),
             'closed_by' => $manager->only(['id', 'name']),
         ]);
     }
 
-    public function xReading(Request $request, BusinessDayReadingService $readings): JsonResponse
-    {
+    public function xReading(
+        Request $request,
+        BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
+    ): JsonResponse {
+        $data = $request->validate([
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
+            'shift_uuid' => ['sometimes', 'nullable', 'string'],
+        ]);
+        $store = $storeAccess->resolve($request->user(), $data['store_uuid'] ?? null);
         $query = Shift::query()->where('status', 'open');
+        $query->where('store_id', $store->id);
         if ($request->user()->role !== 'tenant_admin') {
             $query->where('cashier_id', $request->user()->id);
-        } elseif ($request->filled('shift_uuid')) {
-            $query->where('uuid', $request->string('shift_uuid')->toString());
+        } elseif (! empty($data['shift_uuid'])) {
+            $query->where('uuid', $data['shift_uuid']);
         }
         $shift = $query->latest('opened_at')->firstOrFail();
 
@@ -254,25 +316,47 @@ class PosBusinessDayController extends Controller
         ]);
     }
 
-    public function history(Request $request, BusinessDayReadingService $readings): Response
-    {
+    public function history(
+        Request $request,
+        BusinessDayReadingService $readings,
+        StoreAccessService $storeAccess,
+    ): Response {
         abort_unless(in_array($request->user()->role, ['tenant_admin', 'manager'], true), 403);
 
         $tenantId = (int) $request->user()->tenant_id;
+        $data = $request->validate([
+            'store_uuid' => ['sometimes', 'nullable', 'uuid'],
+        ]);
+        $stores = $storeAccess->storesFor($request->user())->orderBy('name')->get(['id', 'store_uuid', 'name']);
+        $storeUuid = $data['store_uuid'] ?? null;
+        $store = $storeUuid === null && $stores->count() > 1
+            ? null
+            : $storeAccess->resolve($request->user(), $storeUuid);
         $perPage = 25;
         $page = LengthAwarePaginator::resolveCurrentPage();
         $limit = $page * $perPage;
+        if ($store === null) {
+            return Inertia::render('pos/BusinessDayReports', [
+                'readings' => new LengthAwarePaginator([], 0, $perPage, $page, [
+                    'path' => $request->url(),
+                    'query' => $request->query(),
+                ]),
+                'stores' => $stores,
+                'selectedStoreUuid' => null,
+            ]);
+        }
         $closedReadingsQuery = BusinessDay::query()
             ->where('tenant_id', $tenantId)
+            ->where('store_id', $store->id)
             ->where('status', 'closed')
             ->whereNotNull('z_reading_number');
         $closedReadings = (clone $closedReadingsQuery)
-            ->with(['opener:id,name', 'closer:id,name'])
+            ->with(['opener:id,name', 'closer:id,name', 'store:id,store_uuid'])
             ->orderByDesc('z_reading_number')
             ->limit($limit)
             ->get()
             ->map(fn (BusinessDay $businessDay): array => $businessDay->toArray());
-        $archivedReadings = $readings->archivedZReadings($tenantId, $limit)
+        $archivedReadings = $readings->archivedZReadings($tenantId, (int) $store->id, $limit)
             ->map(function (array $reading): array {
                 $reading['id'] = 'reopened-'.$reading['business_day_id'].'-'.$reading['z_reading_number'];
 
@@ -284,16 +368,16 @@ class PosBusinessDayController extends Controller
             ->values()
             ->slice(($page - 1) * $perPage, $perPage)
             ->values();
-        $total = (clone $closedReadingsQuery)->count() + DB::table('tenant_audit_logs')
-            ->where('tenant_id', $tenantId)
-            ->where('action', 'business_day.reopened')
-            ->count();
+        $total = (clone $closedReadingsQuery)->count()
+            + $readings->archivedZReadings($tenantId, (int) $store->id)->count();
 
         return Inertia::render('pos/BusinessDayReports', [
             'readings' => new LengthAwarePaginator($items, $total, $perPage, $page, [
                 'path' => $request->url(),
                 'query' => $request->query(),
             ]),
+            'stores' => $stores,
+            'selectedStoreUuid' => $store->store_uuid,
         ]);
     }
 

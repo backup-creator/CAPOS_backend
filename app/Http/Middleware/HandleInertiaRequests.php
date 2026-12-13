@@ -4,6 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Models\Tenant;
 use App\Models\TenantSubscription;
+use App\Models\User;
+use App\Services\TenantWorkspaceService;
+use App\Services\WorkspaceThemeService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -40,15 +43,54 @@ class HandleInertiaRequests extends Middleware
     {
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
         $user = $request->user();
+        $workspaceThemes = app(WorkspaceThemeService::class);
+        $workspaceResolved = false;
+        $selectedWorkspace = null;
+        $workspaceForRequest = function () use (
+            &$workspaceResolved,
+            &$selectedWorkspace,
+            $request,
+            $user,
+            $workspaceThemes,
+        ): ?Tenant {
+            if ($workspaceResolved) {
+                return $selectedWorkspace;
+            }
+
+            $workspaceResolved = true;
+            if (! ($user instanceof User)) {
+                return null;
+            }
+
+            $workspaceUuid = $request->hasSession()
+                ? $request->session()->get('active_workspace_uuid')
+                : null;
+            $selectedWorkspace = $workspaceThemes->selectedWorkspace(
+                $user,
+                is_string($workspaceUuid) ? $workspaceUuid : null,
+            );
+
+            return $selectedWorkspace;
+        };
         $saasStatus = null;
+        $workspaces = [];
         if ($user?->tenant_id) {
             $tenant = Tenant::withTrashed()->find($user->tenant_id);
-            $subscription = TenantSubscription::query()->where('tenant_id', $user->tenant_id)->first();
+            $account = $user->role === 'tenant_admin'
+                ? app(TenantWorkspaceService::class)->rootForUser($user)
+                : $tenant;
+            $subscription = TenantSubscription::query()->where('tenant_id', $account?->id)->first();
             $saasStatus = [
                 'tenant_status' => $tenant?->status,
                 'subscription_status' => $subscription?->status,
                 'grace_period_ends_at' => $subscription?->grace_period_ends_at?->toIso8601String(),
             ];
+            if ($user->role === 'tenant_admin') {
+                $workspaces = app(TenantWorkspaceService::class)
+                    ->workspacesFor($user)
+                    ->map(fn (Tenant $workspace): array => $workspace->only(['uuid', 'name', 'store_mode']))
+                    ->all();
+            }
         }
 
         return array_merge(parent::share($request), [
@@ -57,6 +99,11 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $user,
             ],
+            'workspaces' => $workspaces,
+            'currentWorkspaceUuid' => fn () => $workspaceForRequest()?->uuid,
+            'workspaceTheme' => fn () => ($workspace = $workspaceForRequest())
+                ? $workspaceThemes->themeFor($workspace)
+                : 'default',
             'saasStatus' => $saasStatus,
             'flash' => [
                 'upgradePrompt' => fn () => $request->session()->get('upgrade_prompt'),

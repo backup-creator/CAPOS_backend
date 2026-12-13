@@ -9,6 +9,7 @@ use App\Models\LoyaltyTransaction;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Shift;
+use App\Models\Store;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,7 @@ class SaleVoidingService
     public function __construct(
         private readonly PosPinService $pins,
         private readonly TenantAuditLogger $audit,
+        private readonly StoreInventoryService $inventory,
     ) {}
 
     public function void(
@@ -42,8 +44,24 @@ class SaleVoidingService
             }
 
             $sale->load(['items', 'payments', 'shift', 'businessDay']);
+            $store = Store::query()
+                ->where('tenant_id', $sale->tenant_id)
+                ->when($sale->store_id !== null, fn ($query) => $query->whereKey($sale->store_id))
+                ->orderBy('id')
+                ->firstOrFail();
+            if ($actor->role !== 'tenant_admin'
+                && ! $actor->stores()->whereKey($store->id)->exists()) {
+                abort(404);
+            }
+            if ($manager->role === 'manager'
+                && ! $manager->stores()->whereKey($store->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'manager_pin' => ['A Manager PIN assigned to this branch is required to void the sale.'],
+                ]);
+            }
             $shift = Shift::query()->whereKey($sale->shift_id)->lockForUpdate()->firstOrFail();
             $currentBusinessDay = BusinessDay::query()
+                ->where('store_id', $store->id)
                 ->where('status', 'open')
                 ->latest('opened_at')
                 ->first();
@@ -63,15 +81,16 @@ class SaleVoidingService
                         continue;
                     }
 
-                    $product->increment('stock_qty', $item->quantity);
+                    $storeStock = $this->inventory->change($product, $store, (float) $item->quantity);
                     $product->refresh();
                     InventoryLog::create([
+                        'store_id' => $store->id,
                         'product_id' => $product->id,
                         'user_id' => $manager->id,
                         'reference_uuid' => $sale->uuid,
                         'type' => 'void_restore',
                         'qty_change' => $item->quantity,
-                        'qty_after' => $product->stock_qty,
+                        'qty_after' => $storeStock,
                         'notes' => 'Voided sale '.$sale->order_number,
                         'batch_number' => $item->batch_number,
                         'expiry_date' => $item->expiry_date,

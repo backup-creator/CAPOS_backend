@@ -6,6 +6,7 @@ use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\Store;
 use App\Models\Tenant;
+use App\Models\TenantStoreAddon;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Support\TenantContext;
@@ -217,4 +218,144 @@ test('downgrades to starter free without deleting products or historical sales',
 
     $this->assertDatabaseHas('products', ['id' => $product->id, 'tenant_id' => $tenant->id]);
     $this->assertDatabaseHas('sales', ['id' => $sale->id, 'tenant_id' => $tenant->id]);
+});
+
+test('requires a paid monthly add-on to exceed Premium location allowance', function () {
+    config([
+        'capos.payment_mode' => 'sandbox_simulated',
+        'capos.payment_webhook_secret' => 'store-addon-test-secret',
+    ]);
+    $registration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Premium Locations',
+        'owner_name' => 'Premium Owner',
+        'email' => 'premium-locations@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+        'plan_code' => 'cloud_premium',
+    ])->assertCreated();
+    $admin = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/tenant/stores', ['name' => 'Second location'])
+        ->assertCreated();
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/tenant/stores', ['name' => 'Third location'])
+        ->assertCreated();
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/tenant/stores', ['name' => 'Fourth location'])
+        ->assertStatus(402)
+        ->assertJsonPath('error.limit_key', 'max_stores')
+        ->assertJsonPath('error.limit_value', 3)
+        ->assertJsonPath(
+            'error.message',
+            'Cloud Premium includes 3 locations. Additional locations cost PHP 199.00 per month.',
+        );
+
+    $checkout = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/store-addons/checkout', [
+        'quantity' => 1,
+    ])->assertCreated()
+        ->assertJsonPath('invoice.amount_centavos', 19900)
+        ->assertJsonPath('invoice.metadata_json.type', 'store_addon')
+        ->assertJsonPath('invoice.metadata_json.quantity', 1);
+    $invoice = $checkout->json('invoice');
+
+    $otherRegistration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Other Premium Account',
+        'owner_name' => 'Other Owner',
+        'email' => 'other-premium-owner@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+        'plan_code' => 'cloud_premium',
+    ])->assertCreated();
+    $otherAdmin = User::withoutGlobalScopes()->findOrFail($otherRegistration->json('user.id'));
+
+    $this->actingAs($otherAdmin, 'sanctum')->postJson('/api/v1/billing/checkout/simulate', [
+        'invoice_id' => $invoice['id'],
+        'outcome' => 'succeeded',
+    ])->assertNotFound();
+    $this->assertDatabaseHas('billing_invoices', ['id' => $invoice['id'], 'status' => 'open']);
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/checkout/simulate', [
+        'invoice_id' => $invoice['id'],
+        'outcome' => 'succeeded',
+    ])->assertOk()
+        ->assertJsonPath('invoice.status', 'paid');
+    $addon = TenantStoreAddon::query()->where('tenant_id', $admin->tenant_id)->firstOrFail();
+    expect($addon->quantity)->toBe(1)
+        ->and($addon->ends_at->isFuture())->toBeTrue();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/tenant/stores', ['name' => 'Fourth location'])
+        ->assertCreated();
+    $this->actingAs($admin, 'sanctum')->getJson('/api/v1/tenant/usage')
+        ->assertOk()
+        ->assertJsonPath('usage.stores', 4)
+        ->assertJsonPath('limits.max_stores', 4);
+
+    $this->travelTo($addon->ends_at->copy()->addSecond());
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/tenant/stores', ['name' => 'Fifth location'])
+        ->assertStatus(402)
+        ->assertJsonPath('error.limit_value', 3);
+});
+
+test('does not put the base subscription past due when a store add-on payment fails', function () {
+    config([
+        'capos.payment_mode' => 'sandbox_simulated',
+        'capos.payment_webhook_secret' => 'store-addon-failure-test-secret',
+    ]);
+    $registration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Failed Store Add-on',
+        'owner_name' => 'Premium Owner',
+        'email' => 'failed-store-addon@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+        'plan_code' => 'cloud_premium',
+    ])->assertCreated();
+    $admin = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+    $staff = app(TenantContext::class)->run((int) $admin->tenant_id, function (): User {
+        return User::create([
+            'name' => 'Store Add-on Staff',
+            'email' => 'store-addon-staff@example.test',
+            'password' => 'StrongPassword123!',
+            'role' => 'tenant_user',
+            'is_active' => true,
+        ]);
+    });
+
+    $this->actingAs($staff, 'sanctum')->postJson('/api/v1/billing/store-addons/checkout', [
+        'quantity' => 1,
+    ])->assertForbidden();
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/store-addons/checkout', [
+        'quantity' => 0,
+    ])->assertInvalid(['quantity']);
+    $checkout = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/store-addons/checkout', [
+        'quantity' => 1,
+    ])->assertCreated();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/checkout/simulate', [
+        'invoice_id' => $checkout->json('invoice.id'),
+        'outcome' => 'failed',
+    ])->assertOk()
+        ->assertJsonPath('invoice.status', 'failed')
+        ->assertJsonPath('subscription.status', 'trialing');
+
+    $this->assertDatabaseMissing('tenant_store_addons', ['invoice_id' => $checkout->json('invoice.id')]);
+    $this->assertDatabaseHas('tenant_subscriptions', [
+        'tenant_id' => $admin->tenant_id,
+        'plan_code' => 'cloud_premium',
+        'status' => 'trialing',
+    ]);
+});
+
+test('rejects store add-on checkout without an active Premium plan', function () {
+    $registration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Starter Store Add-on',
+        'owner_name' => 'Starter Owner',
+        'email' => 'starter-store-addon@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+    ])->assertCreated();
+    $admin = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/billing/store-addons/checkout', [
+        'quantity' => 1,
+    ])->assertInvalid(['quantity']);
+
+    $this->assertDatabaseMissing('billing_invoices', ['tenant_id' => $admin->tenant_id]);
 });
