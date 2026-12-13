@@ -6,6 +6,7 @@ use App\Models\Plan;
 use App\Models\Sale;
 use App\Models\Subscription;
 use App\Models\Tenant;
+use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Support\StoreArchetypes;
 use App\Support\TenantContext;
@@ -41,6 +42,25 @@ class EntitlementService
 
     public function planFor(Tenant $tenant): Plan
     {
+        $tenantSubscription = $this->tenantSubscriptionFor($tenant);
+        if ($tenantSubscription) {
+            $planSlug = match ($tenantSubscription->plan_code) {
+                'starter_free' => 'free',
+                'cloud_standard' => 'standard',
+                'cloud_premium' => 'premium',
+                default => null,
+            };
+            $plan = $planSlug === null ? null : Plan::query()->where('slug', $planSlug)->first();
+
+            if ($plan) {
+                return $plan;
+            }
+
+            throw ValidationException::withMessages([
+                'subscription' => ['This workspace has no subscription plan assigned.'],
+            ]);
+        }
+
         $subscription = $this->subscriptionFor($tenant);
 
         if (! $subscription?->plan) {
@@ -52,17 +72,31 @@ class EntitlementService
 
     public function assertUsable(Tenant $tenant): void
     {
-        $subscription = $this->subscriptionFor($tenant);
-        $isActive = $subscription?->status === 'active'
-            && (! $subscription->cancel_at_period_end
-                || ! $subscription->current_period_end
-                || $subscription->current_period_end->isFuture());
-        $trialIsCurrent = $subscription?->status === 'trialing'
-            && $subscription->trial_ends_at
-            && $subscription->trial_ends_at->isFuture();
-        $graceIsCurrent = $subscription?->status === 'past_due'
-            && $subscription->grace_ends_at
-            && $subscription->grace_ends_at->isFuture();
+        $tenantSubscription = $this->tenantSubscriptionFor($tenant);
+        if ($tenantSubscription) {
+            $isActive = $tenantSubscription->status === 'active'
+                && (! $tenantSubscription->cancel_at_period_end
+                    || ! $tenantSubscription->current_period_end
+                    || $tenantSubscription->current_period_end->isFuture());
+            $trialIsCurrent = $tenantSubscription->status === 'trialing'
+                && $tenantSubscription->trial_ends_at
+                && $tenantSubscription->trial_ends_at->isFuture();
+            $graceIsCurrent = $tenantSubscription->status === 'past_due'
+                && $tenantSubscription->grace_period_ends_at
+                && $tenantSubscription->grace_period_ends_at->isFuture();
+        } else {
+            $subscription = $this->subscriptionFor($tenant);
+            $isActive = $subscription?->status === 'active'
+                && (! $subscription->cancel_at_period_end
+                    || ! $subscription->current_period_end
+                    || $subscription->current_period_end->isFuture());
+            $trialIsCurrent = $subscription?->status === 'trialing'
+                && $subscription->trial_ends_at
+                && $subscription->trial_ends_at->isFuture();
+            $graceIsCurrent = $subscription?->status === 'past_due'
+                && $subscription->grace_ends_at
+                && $subscription->grace_ends_at->isFuture();
+        }
 
         if (! $isActive && ! $trialIsCurrent && ! $graceIsCurrent) {
             throw ValidationException::withMessages([
@@ -135,6 +169,13 @@ class EntitlementService
                 ->count()),
             $tenantIds,
         ));
+    }
+
+    private function tenantSubscriptionFor(Tenant $tenant): ?TenantSubscription
+    {
+        $account = app(TenantWorkspaceService::class)->rootForTenant($tenant);
+
+        return TenantSubscription::query()->where('tenant_id', $account->id)->first();
     }
 
     public function assertPlanCanServeCurrentUsage(Tenant $tenant, Plan $plan): void

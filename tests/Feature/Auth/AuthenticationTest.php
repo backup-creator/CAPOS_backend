@@ -1,6 +1,10 @@
 <?php
 
+use App\Models\TenantSubscription;
 use App\Models\User;
+use App\Support\TenantContext;
+use Database\Seeders\DatabaseSeeder;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
@@ -18,6 +22,75 @@ test('users can authenticate using the login screen', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('production login honors forwarded https and unverified tenant admins can reach the dashboard', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    $registration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Proxy Login Business',
+        'owner_name' => 'Proxy Login Admin',
+        'email' => 'proxy-login-admin@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+    ])->assertCreated();
+
+    $user = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+    app(TenantContext::class)->set(null);
+    $user->update(['email_verified_at' => null]);
+    config(['app.env' => 'production']);
+
+    $headers = [
+        'X-Forwarded-Proto' => 'https',
+        'X-Forwarded-Host' => 'candera.site',
+        'X-Forwarded-Port' => '443',
+    ];
+
+    $this->withHeaders($headers)->get('/login')->assertOk();
+    $this->withHeaders($headers)->post('/login', [
+        'email' => $user->email,
+        'password' => 'StrongPassword123!',
+    ])->assertStatus(302)->assertRedirect(route('dashboard', absolute: false));
+
+    $this->assertAuthenticatedAs($user);
+    $this->withHeaders($headers + ['Referer' => 'https://candera.site/login'])
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('Dashboard'));
+});
+
+test('tenant admins with unusable subscriptions are sent to billing instead of a redirect loop', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    $registration = $this->postJson('/api/v1/auth/register-tenant', [
+        'organization_name' => 'Paused Subscription Business',
+        'owner_name' => 'Paused Subscription Admin',
+        'email' => 'paused-subscription-admin@example.test',
+        'password' => 'StrongPassword123!',
+        'password_confirmation' => 'StrongPassword123!',
+    ])->assertCreated();
+
+    $user = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+    app(TenantContext::class)->set(null);
+    TenantSubscription::query()->where('tenant_id', $user->tenant_id)->update(['status' => 'canceled']);
+    config(['app.env' => 'production']);
+
+    $headers = [
+        'X-Forwarded-Proto' => 'https',
+        'X-Forwarded-Host' => 'candera.site',
+        'X-Forwarded-Port' => '443',
+    ];
+
+    $this->withHeaders($headers)->post('/login', [
+        'email' => $user->email,
+        'password' => 'StrongPassword123!',
+    ])->assertStatus(302)->assertRedirect(route('dashboard', absolute: false));
+
+    $this->withHeaders($headers + ['Referer' => 'https://candera.site/login'])
+        ->get('/dashboard')
+        ->assertStatus(302)
+        ->assertRedirect(route('billing', absolute: false));
+    $this->withHeaders($headers)->get('/billing')->assertOk();
 });
 
 test('users can not authenticate with invalid password', function () {

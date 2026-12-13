@@ -32,11 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->statefulApi();
 
-        $trustedProxies = env('TRUSTED_PROXIES');
         $middleware->trustProxies(
-            at: $trustedProxies === null
-                ? '*'
-                : ($trustedProxies === '*' ? '*' : array_filter(array_map('trim', explode(',', $trustedProxies)))),
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_HOST
                 | Request::HEADER_X_FORWARDED_PORT
