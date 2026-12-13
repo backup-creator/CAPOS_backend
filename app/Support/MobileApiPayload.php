@@ -52,6 +52,13 @@ class MobileApiPayload
                 'require_pin_for_line_void' => $settings?->require_pin_for_line_void ?? false,
                 'vat_registered' => $settings?->vat_registered ?? false,
                 'vat_rate' => $settings?->vat_rate ?? '12.00',
+                'payment_config' => collect($settings?->payment_config ?? [])
+                    ->only(['cash', 'gcash', 'maya', 'bank_transfer'])
+                    ->map(fn ($method): array => [
+                        'enabled' => is_array($method) && (bool) ($method['enabled'] ?? false),
+                    ])
+                    ->all(),
+                'updated_at' => $settings?->updated_at?->toIso8601String(),
             ],
             'receipt_settings' => $this->receiptSettings($settings, $tenant),
         ];

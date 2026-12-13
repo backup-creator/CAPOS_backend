@@ -19,8 +19,10 @@ use App\Models\User;
 use App\Services\PosPinService;
 use App\Support\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class MobileApiTest extends TestCase
@@ -677,6 +679,198 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('daily_order_no', 3)
             ->assertJsonPath('sale.payments.0.method', 'cash')
             ->assertJsonPath('receipt_settings.receipt_paper_width', '58mm');
+    }
+
+    public function test_owner_can_update_workspace_settings_with_an_authorized_store_and_current_version(): void
+    {
+        app(TenantContext::class)->set(null);
+        $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+        $store = Store::query()->where('tenant_id', $owner->tenant_id)->firstOrFail();
+        $settings = app(TenantContext::class)->run((int) $owner->tenant_id, function (): StoreSetting {
+            $settings = StoreSetting::query()->firstOrFail();
+            $settings->forceFill(['updated_at' => now()->subMinute()])->saveQuietly();
+
+            return $settings->fresh();
+        });
+
+        Sanctum::actingAs($owner);
+
+        $response = $this->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'store_name' => 'Updated Cloud Store',
+            'store_mode' => 'cafe',
+            'store_address' => 'Updated address',
+            'receipt_paper_width' => '80mm',
+            'payment_config' => [
+                'cash' => ['enabled' => true],
+                'gcash' => ['enabled' => false],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('store_settings.store_name', 'Updated Cloud Store')
+            ->assertJsonPath('store_settings.store_mode', 'cafe')
+            ->assertJsonPath('store_settings.payment_config.gcash.enabled', false);
+
+        $freshSettings = app(TenantContext::class)->run(
+            (int) $owner->tenant_id,
+            fn () => StoreSetting::query()->firstOrFail(),
+        );
+        $this->assertSame('Updated Cloud Store', $freshSettings->store_name);
+        $this->assertSame('80mm', $freshSettings->receipt_paper_width);
+        $this->assertNotSame($settings->updated_at?->toIso8601String(), $response->json('store_settings.updated_at'));
+        $this->assertSame('cafe', Tenant::query()->findOrFail($owner->tenant_id)->store_mode);
+    }
+
+    public function test_manager_can_update_only_the_allowed_pos_controls(): void
+    {
+        app(TenantContext::class)->set(null);
+        $tenantId = (int) Tenant::query()->where('slug', 'standard-demo')->value('id');
+        $store = Store::query()->where('tenant_id', $tenantId)->firstOrFail();
+        $manager = app(TenantContext::class)->run($tenantId, function () use ($store, $tenantId): User {
+            $user = User::create([
+                'name' => 'Settings Manager',
+                'email' => 'settings-manager@example.test',
+                'password' => 'StrongPassword123!',
+                'role' => 'manager',
+                'is_active' => true,
+            ]);
+            $user->stores()->attach($store->id, ['tenant_id' => $tenantId]);
+
+            return $user;
+        });
+        $settings = app(TenantContext::class)->run($tenantId, fn () => StoreSetting::query()->firstOrFail());
+
+        Sanctum::actingAs($manager);
+
+        $this->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'allow_negative_stock' => false,
+            'require_pin_for_line_void' => true,
+        ])->assertOk();
+
+        $freshSettings = app(TenantContext::class)->run($tenantId, fn () => StoreSetting::query()->firstOrFail());
+        $this->assertFalse($freshSettings->allow_negative_stock);
+        $this->assertTrue($freshSettings->require_pin_for_line_void);
+        $this->assertSame('Demo Kape & Eatery', $freshSettings->store_name);
+    }
+
+    public function test_manager_cannot_submit_owner_workspace_settings(): void
+    {
+        app(TenantContext::class)->set(null);
+        $tenantId = (int) Tenant::query()->where('slug', 'standard-demo')->value('id');
+        $store = Store::query()->where('tenant_id', $tenantId)->firstOrFail();
+        $manager = app(TenantContext::class)->run($tenantId, function () use ($store, $tenantId): User {
+            $user = User::create([
+                'name' => 'Restricted Settings Manager',
+                'email' => 'restricted-settings-manager@example.test',
+                'password' => 'StrongPassword123!',
+                'role' => 'manager',
+                'is_active' => true,
+            ]);
+            $user->stores()->attach($store->id, ['tenant_id' => $tenantId]);
+
+            return $user;
+        });
+        $settings = app(TenantContext::class)->run($tenantId, fn () => StoreSetting::query()->firstOrFail());
+
+        Sanctum::actingAs($manager);
+
+        $this->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'store_name' => 'Must Not Change',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('store_name');
+
+        $this->assertSame('Demo Kape & Eatery', app(TenantContext::class)
+            ->run($tenantId, fn () => StoreSetting::query()->firstOrFail())
+            ->store_name);
+    }
+
+    public function test_staff_cannot_update_workspace_settings(): void
+    {
+        app(TenantContext::class)->set(null);
+        $staff = User::withoutGlobalScopes()->where('email', 'standard.cashier@posdemo.test')->firstOrFail();
+
+        Sanctum::actingAs($staff);
+
+        $this->patchJson('/api/v1/mobile/store-settings', [])->assertForbidden();
+    }
+
+    public function test_workspace_settings_reject_an_unauthorized_store_uuid(): void
+    {
+        app(TenantContext::class)->set(null);
+        $owner = User::withoutGlobalScopes()->where('email', 'standard.admin@posdemo.test')->firstOrFail();
+        $settings = app(TenantContext::class)->run(
+            (int) $owner->tenant_id,
+            fn () => StoreSetting::query()->firstOrFail(),
+        );
+        $foreignStore = Store::query()
+            ->where('tenant_id', '!=', $owner->tenant_id)
+            ->firstOrFail();
+
+        Sanctum::actingAs($owner);
+
+        $this->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $foreignStore->store_uuid,
+            'updated_at' => $settings->updated_at?->toIso8601String(),
+            'store_name' => 'Must Not Change',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('store_uuid');
+    }
+
+    public function test_workspace_settings_return_409_for_a_stale_updated_at_precondition(): void
+    {
+        app(TenantContext::class)->set(null);
+        $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+        $store = Store::query()->where('tenant_id', $owner->tenant_id)->firstOrFail();
+        $settings = app(TenantContext::class)->run((int) $owner->tenant_id, function (): StoreSetting {
+            $settings = StoreSetting::query()->firstOrFail();
+            $settings->forceFill(['updated_at' => now()->subMinute()])->saveQuietly();
+
+            return $settings->fresh();
+        });
+        $staleUpdatedAt = $settings->updated_at?->toIso8601String();
+
+        Sanctum::actingAs($owner);
+
+        Carbon::setTestNow($settings->updated_at);
+        try {
+            $this->patchJson('/api/v1/mobile/store-settings', [
+                'store_uuid' => $store->store_uuid,
+                'updated_at' => $staleUpdatedAt,
+                'store_name' => 'First update',
+            ])->assertOk();
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $this->patchJson('/api/v1/mobile/store-settings', [
+            'store_uuid' => $store->store_uuid,
+            'updated_at' => $staleUpdatedAt,
+            'store_name' => 'Stale update',
+        ])->assertStatus(409)
+            ->assertJsonPath('message', 'Workspace settings have changed. Refresh the settings and review the latest values before saving again.');
+
+        $this->assertSame('First update', app(TenantContext::class)
+            ->run((int) $owner->tenant_id, fn () => StoreSetting::query()->firstOrFail())
+            ->store_name);
+    }
+
+    public function test_legacy_sync_pull_does_not_expose_staff_pin_hashes(): void
+    {
+        app(TenantContext::class)->set(null);
+        $token = $this->mobileToken('standard.admin@posdemo.test');
+
+        $this->withToken($token)->getJson('/api/sync/pull')
+            ->assertOk()
+            ->assertJsonMissingPath('staff.0.pin_hash');
+
+        $mobileToken = $this->mobileToken('standard.admin@posdemo.test');
+        $this->withMobileToken($mobileToken)->getJson('/api/v1/mobile/bootstrap')
+            ->assertOk()
+            ->assertJsonStructure(['staff' => [['offline_verifier' => ['salt', 'hash']]]]);
     }
 
     private function mobileToken(string $email): string

@@ -158,6 +158,11 @@ Schema:
         "vat_registered": true,
         "vat_rate": "12.00",
         "tax_regime": "VAT_REGISTERED",
+        "payment_config": {
+            "cash": {"enabled": true},
+            "gcash": {"enabled": false}
+        },
+        "updated_at": "2026-12-13T00:00:00+00:00",
         "store_uuid": "550e8400-e29b-41d4-a716-446655440000"
     },
     "stores": [],
@@ -176,6 +181,47 @@ Schema:
 Server-owned records must include stable integer or UUID identifiers. Local BLOB fields `store_logo_blob`, `gcash_qr_blob`, `maya_qr_blob`, and local printer/UI preferences are not replacement fields; bootstrap must preserve terminal-local values.
 
 Server bootstrap entitlement data must describe server plan availability but must never elevate local offline Pro entitlements. Pro remains valid only after the Flutter client verifies a signed `CAPOS1` license.
+
+### `PATCH /api/v1/mobile/store-settings`
+
+Requires a valid bearer token, an authorized `store_uuid`, and the current
+`store_settings.updated_at` value from bootstrap. The settings are workspace-wide;
+the UUID is used to authorize the selected branch, not to create branch-specific
+settings. A stale precondition returns `409 Conflict` and the client should
+refresh bootstrap before retrying.
+
+Owners (`tenant_admin`) may update workspace identity, receipt settings,
+payment-method enabled flags, business `store_mode`, VAT controls, and the two
+POS controls below. Managers may update only `allow_negative_stock` and
+`require_pin_for_line_void`; other roles receive `403 Forbidden`.
+
+```json
+{
+    "store_uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "updated_at": "2026-12-13T00:00:00+00:00",
+    "store_name": "Candera Store",
+    "store_mode": "retail",
+    "receipt_paper_width": "58mm",
+    "payment_config": {
+        "cash": {"enabled": true},
+        "gcash": {"enabled": false}
+    }
+}
+```
+
+Success returns the canonical `store_settings` object with its new
+`updated_at`. When another update has won the race, the response is:
+
+```json
+{
+    "message": "Workspace settings have changed. Refresh the settings and review the latest values before saving again.",
+    "current_updated_at": "2026-12-13T00:00:01+00:00"
+}
+```
+
+Cloud clients must not queue workspace settings while offline. Terminal-local
+printer and POS appearance preferences remain local and are preserved by
+bootstrap hydration.
 
 ## 4. PIN and admin bridge
 

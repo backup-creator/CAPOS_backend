@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\MobilePointsLoyaltyController;
 use App\Http\Controllers\Api\MobilePosController;
 use App\Http\Controllers\Api\MobileRefundController;
 use App\Http\Controllers\Api\MobileSalesController;
+use App\Http\Controllers\Api\MobileStoreSettingsController;
 use App\Http\Controllers\Api\PlatformSaasController;
 use App\Http\Controllers\Api\PosBusinessDayController;
 use App\Http\Controllers\Api\PosPinController;
@@ -112,6 +113,8 @@ Route::prefix('v1/mobile')->group(function () {
         Route::middleware(['tenant.suspended.guard', 'tenant.context'])->group(function () {
             Route::get('/auth/me', [MobileAuthController::class, 'me'])->middleware('throttle:60,1');
             Route::get('/bootstrap', [MobileBootstrapController::class, 'show'])->middleware('throttle:30,1');
+            Route::patch('/store-settings', [MobileStoreSettingsController::class, 'update'])
+                ->middleware('throttle:10,1');
             Route::post('/admin-bridge-token', [MobileAdminBridgeController::class, 'issue'])
                 ->middleware('throttle:10,1');
 

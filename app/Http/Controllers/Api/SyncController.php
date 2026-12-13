@@ -117,12 +117,11 @@ class SyncController extends Controller
                 ->where(fn ($query) => $query
                     ->where('role', 'tenant_admin')
                     ->orWhereHas('stores', fn ($storesQuery) => $storesQuery->whereKey($store->id)))
-                ->get(['id', 'name', 'role', 'pin_hash'])
+                ->get(['id', 'name', 'role'])
                 ->map(fn (User $staff): array => [
                     'id' => $staff->id,
                     'name' => $staff->name,
                     'role' => $staff->role,
-                    'pin_hash' => $staff->pin_hash,
                 ]),
             'synced_at' => now()->toIso8601String(),
         ]);

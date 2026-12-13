@@ -58,8 +58,7 @@ class PosApiTest extends TestCase
             ->assertJsonStructure(['categories', 'products', 'product_variants', 'modifiers', 'synced_at']);
 
         $owner = collect($pull->json('staff'))->firstWhere('name', 'Demo Kape & Eatery Owner');
-        $this->assertNotEmpty($owner['pin_hash'] ?? null);
-        $this->assertTrue(Hash::check('246824', $owner['pin_hash']));
+        $this->assertArrayNotHasKey('pin_hash', $owner);
         app(TenantContext::class)->set((int) Tenant::query()->where('slug', 'standard-demo')->value('id'));
     }
 
