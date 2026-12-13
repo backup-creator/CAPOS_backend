@@ -9,13 +9,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('business_days', function (Blueprint $table) {
-            $table->foreignId('store_id')
-                ->nullable()
-                ->after('tenant_id')
-                ->constrained('stores')
-                ->nullOnDelete();
-        });
+        if (! Schema::hasColumn('business_days', 'store_id')) {
+            Schema::table('business_days', function (Blueprint $table) {
+                $table->foreignId('store_id')
+                    ->nullable()
+                    ->after('tenant_id')
+                    ->constrained('stores')
+                    ->nullOnDelete();
+            });
+        }
 
         DB::table('business_days')
             ->whereNull('store_id')
@@ -39,13 +41,25 @@ return new class extends Migration
             });
 
         Schema::table('business_days', function (Blueprint $table) {
-            $table->dropUnique(['tenant_id', 'business_date']);
-            $table->dropUnique(['tenant_id', 'z_reading_number']);
-            $table->dropIndex(['tenant_id', 'status', 'business_date']);
+            if (! Schema::hasIndex('business_days', 'business_days_store_id_business_date_unique')) {
+                $table->unique(['store_id', 'business_date']);
+            }
+            if (! Schema::hasIndex('business_days', 'business_days_store_id_z_reading_number_unique')) {
+                $table->unique(['store_id', 'z_reading_number']);
+            }
+            if (! Schema::hasIndex('business_days', 'business_days_tenant_id_store_id_status_business_date_index')) {
+                $table->index(['tenant_id', 'store_id', 'status', 'business_date']);
+            }
 
-            $table->unique(['store_id', 'business_date']);
-            $table->unique(['store_id', 'z_reading_number']);
-            $table->index(['tenant_id', 'store_id', 'status', 'business_date']);
+            if (Schema::hasIndex('business_days', 'business_days_tenant_id_business_date_unique')) {
+                $table->dropUnique('business_days_tenant_id_business_date_unique');
+            }
+            if (Schema::hasIndex('business_days', 'business_days_tenant_id_z_reading_number_unique')) {
+                $table->dropUnique('business_days_tenant_id_z_reading_number_unique');
+            }
+            if (Schema::hasIndex('business_days', 'business_days_tenant_id_status_business_date_index')) {
+                $table->dropIndex('business_days_tenant_id_status_business_date_index');
+            }
         });
     }
 
@@ -68,13 +82,13 @@ return new class extends Migration
         }
 
         Schema::table('business_days', function (Blueprint $table) {
-            $table->dropUnique(['store_id', 'business_date']);
-            $table->dropUnique(['store_id', 'z_reading_number']);
-            $table->dropIndex(['tenant_id', 'store_id', 'status', 'business_date']);
-
             $table->unique(['tenant_id', 'business_date']);
             $table->unique(['tenant_id', 'z_reading_number']);
             $table->index(['tenant_id', 'status', 'business_date']);
+
+            $table->dropUnique(['store_id', 'business_date']);
+            $table->dropUnique(['store_id', 'z_reading_number']);
+            $table->dropIndex(['tenant_id', 'store_id', 'status', 'business_date']);
             $table->dropConstrainedForeignId('store_id');
         });
     }
