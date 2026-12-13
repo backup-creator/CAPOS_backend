@@ -56,7 +56,7 @@ const footerNavItems: NavItem[] = [];
         <SidebarHeader class="border-b border-sidebar-border/70 px-3 py-3">
             <SidebarMenu>
                 <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child class="h-12 rounded-xl px-2 transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+                    <SidebarMenuButton size="lg" as-child tooltip="CA-POS" class="h-12 rounded-xl px-2 transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring">
                         <Link :href="page.props.auth.user.role === 'tenant_user'
                             ? route('pos.terminal')
                             : page.props.auth.user.role === 'platform_admin'
@@ -79,6 +79,7 @@ const footerNavItems: NavItem[] = [];
                     <SidebarMenuButton
                         as-child
                         :is-active="page.url.split(/[?#]/, 1)[0] === '/billing'"
+                        tooltip="Plan & Billing"
                         class="h-10 rounded-lg px-3 text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-primary/10 data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-sm"
                     >
                         <Link href="/billing" :aria-current="page.url.split(/[?#]/, 1)[0] === '/billing' ? 'page' : undefined">

@@ -28,6 +28,18 @@ class WebPosDecommissionTest extends TestCase
             ->assertJsonPath('code', 'LEGACY_WEB_POS_DECOMMISSIONED');
     }
 
+    public function test_terminal_page_renders_when_legacy_compatibility_is_enabled(): void
+    {
+        config()->set('capos.legacy_pos_compatibility', true);
+        $admin = User::withoutGlobalScopes()
+            ->where('email', 'free.admin@posdemo.test')
+            ->firstOrFail();
+
+        $this->actingAs($admin)->get('/pos/terminal')->assertOk()->assertInertia(
+            fn ($page) => $page->component('pos/Terminal'),
+        );
+    }
+
     public function test_mobile_routes_and_allowlisted_admin_routes_remain_available(): void
     {
         $admin = User::withoutGlobalScopes()

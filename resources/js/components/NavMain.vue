@@ -32,6 +32,7 @@ function isActive(url: string): boolean {
                 <SidebarMenuButton
                     as-child
                     :is-active="isActive(item.url)"
+                    :tooltip="item.title"
                     class="h-10 rounded-lg px-3 text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-primary/10 data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-sm"
                 >
                     <Link :href="item.url" :aria-current="isActive(item.url) ? 'page' : undefined">

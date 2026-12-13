@@ -105,11 +105,11 @@ access, role checks, and plan entitlements are enforced server-side.
 | Browser JSON            | `/api/reports/*`, `/api/csv/*`, `/api/v1/billing/*`, `/api/v1/tenant/*`, `/api/v1/platform/*`                     | Data loading and mutations used by selected Vue pages                         |
 | Mobile API              | `/api/v1/mobile/*`                                                                                                | Native authentication, bootstrap, POS operations, and offline synchronization |
 
-The browser live-register routes are not a supported write surface. `/pos`
-redirects to the dashboard, `/pos/terminal` is disabled unless legacy
-compatibility is explicitly enabled, and retired browser register mutations
-return `410 Gone`. Administrative views such as Products, Inventory, Sales,
-and Reports remain available according to their route permissions.
+The browser live-register is available at `/pos/terminal` by default, including
+its legacy web operations. Set `CAPOS_LEGACY_POS_COMPATIBILITY=false` to
+disable the terminal and return `410 Gone` for retired browser register
+mutations. The Android POS continues to use its native local-first workflow and
+mobile sync API.
 
 ## 5. Application and data boundaries
 

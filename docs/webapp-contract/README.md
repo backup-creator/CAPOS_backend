@@ -93,11 +93,10 @@ the mobile contract.
 | `/users`                                                                      | Tenant staff administration           | Tenant administrator                                                                    |
 | `/platform/*`                                                                 | Platform operations                   | Platform administrator                                                                  |
 
-The live browser POS is not a supported write surface: `/pos` redirects to the
-dashboard, `/pos/terminal` redirects unless legacy compatibility is
-explicitly enabled, and retired browser register mutations return `410 Gone`.
-The Android POS MUST continue to use its native local-first workflow and the
-mobile sync API.
+The browser POS terminal is available at `/pos/terminal` by default. Set
+`CAPOS_LEGACY_POS_COMPATIBILITY=false` to disable it and return `410 Gone` for
+retired browser register mutations. The Android POS MUST continue to use its
+native local-first workflow and the mobile sync API.
 
 ## 3. JSON requests made by the web app
 
