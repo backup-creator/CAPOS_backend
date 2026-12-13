@@ -10,7 +10,10 @@ The following live response fields supersede older examples later in this
 document. `POST /api/v1/mobile/auth/login`, `GET /api/v1/mobile/auth/me`, and
 `GET /api/v1/mobile/bootstrap` share the identity fields below; login adds the
 top-level `token`. Login and bootstrap both return the user's current
-`stores` array (`store_uuid`, `name`).
+`stores` array (`store_uuid`, `name`, `tenant_uuid`, `tenant_name`,
+`is_child_workspace`). Tenant admins receive their authorized stores across
+the root tenant and child workspaces; other roles remain limited to their
+authorized stores in the active tenant.
 
 - `entitlements.plan`: `id`, `name`, `slug`, and SaaS `code` (`starter_free`,
   `cloud_standard`, or `cloud_premium`).
@@ -128,7 +131,13 @@ Successful response: `200 OK`
     "role": "tenant_user"
   },
   "stores": [
-    {"store_uuid": "8c60b561-c6a1-4fdb-b7bc-37fe25133fe9", "name": "Demo Store"}
+    {
+      "store_uuid": "8c60b561-c6a1-4fdb-b7bc-37fe25133fe9",
+      "name": "Demo Store",
+      "tenant_uuid": "8c60b561-c6a1-4fdb-b7bc-37fe25133fe9",
+      "tenant_name": "Demo Store",
+      "is_child_workspace": false
+    }
   ],
   "tenant": {
     "id": 7,

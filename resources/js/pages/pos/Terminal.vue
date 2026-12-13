@@ -2170,11 +2170,11 @@ async function syncNow(includePendingRecords = true) {
             await refreshBusinessDay();
         }
 
-        const cursor = state.value.lastSyncedAt ? `?last_synced_at=${encodeURIComponent(state.value.lastSyncedAt)}` : '';
+        const cursor = state.value.lastSyncedAt ? `&last_synced_at=${encodeURIComponent(state.value.lastSyncedAt)}` : '';
         const pulled = await apiRequest<{
             products?: Product[]; categories?: Category[]; store_settings?: Settings; staff?: Staff[];
             loyalty_program?: LoyaltyProgram | null; customers?: Customer[]; synced_at?: string;
-        }>(`/pos/terminal/sync/pull${cursor}`);
+        }>(`${storeScopedApiPath('/pos/terminal/sync/pull')}${cursor}`);
         state.value.catalog = mergeCatalog(pulled.products ?? []);
         state.value.categories = mergeCategories(pulled.categories ?? []);
         if (pulled.store_settings) state.value.settings = pulled.store_settings;

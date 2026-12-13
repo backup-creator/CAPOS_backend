@@ -30,14 +30,7 @@ class MobileApiPayload
 
         return [
             'user' => $user->only(['id', 'name', 'email', 'role']),
-            'stores' => $storeAccess->storesFor($user)
-                ->orderBy('id')
-                ->get(['store_uuid', 'name'])
-                ->map(fn (Store $store): array => [
-                    'store_uuid' => $store->store_uuid,
-                    'name' => $store->name,
-                ])
-                ->all(),
+            'stores' => $this->authorizedStores($user, $storeAccess),
             'tenant' => [
                 'id' => $tenant->id,
                 'uuid' => $tenant->uuid,
@@ -84,6 +77,25 @@ class MobileApiPayload
             ],
             'receipt_settings' => $this->receiptSettings($settings, $tenant),
         ];
+    }
+
+    /**
+     * @return list<array{store_uuid: string, name: string, tenant_uuid: string, tenant_name: string, is_child_workspace: bool}>
+     */
+    public function authorizedStores(User $user, StoreAccessService $storeAccess): array
+    {
+        return $storeAccess->storesFor($user, includeAccountWorkspaces: true)
+            ->with('tenant:id,uuid,name,owner_tenant_id')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Store $store): array => [
+                'store_uuid' => $store->store_uuid,
+                'name' => $store->name,
+                'tenant_uuid' => $store->tenant->uuid,
+                'tenant_name' => $store->tenant->name,
+                'is_child_workspace' => $store->tenant->owner_tenant_id !== null,
+            ])
+            ->all();
     }
 
     public function receiptSettings(?StoreSetting $settings, Tenant $tenant): array

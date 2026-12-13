@@ -25,6 +25,7 @@ class WorkspaceThemeService
         private readonly TenantWorkspaceService $workspaces,
         private readonly PlanEntitlementService $entitlements,
         private readonly TenantContext $tenantContext,
+        private readonly TenantProvisioner $provisioner,
     ) {}
 
     /**
@@ -95,8 +96,8 @@ class WorkspaceThemeService
 
     public function updateTheme(Tenant $workspace, string $themeKey): void
     {
-        $this->tenantContext->run((int) $workspace->id, function () use ($themeKey): void {
-            $settings = StoreSetting::query()->latest('id')->firstOrFail();
+        $this->tenantContext->run((int) $workspace->id, function () use ($workspace, $themeKey): void {
+            $settings = $this->provisioner->ensureStoreSettings($workspace);
             $settings->update(['theme_key' => $themeKey]);
         });
     }

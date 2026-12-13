@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessDay;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\InventoryLog;
 use App\Models\LoyaltyTransaction;
@@ -18,6 +19,7 @@ use App\Models\TenantApiUsageDaily;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\PosPinService;
+use App\Services\TenantWorkspaceService;
 use App\Support\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -47,7 +49,7 @@ class MobileApiTest extends TestCase
                 'tenant' => ['id', 'name', 'slug', 'store_archetype'],
                 'entitlements' => ['plan', 'available_modules', 'enabled_modules'],
                 'subscription' => ['status', 'cancel_at_period_end', 'trial_ends_at', 'current_period_end', 'grace_period_ends_at'],
-                'stores' => [['store_uuid', 'name']],
+                'stores' => [['store_uuid', 'name', 'tenant_uuid', 'tenant_name', 'is_child_workspace']],
                 'receipt_settings' => ['store_name', 'receipt_footer_note', 'receipt_paper_width'],
             ]);
         $this->assertEqualsCanonicalizing(
@@ -84,6 +86,7 @@ class MobileApiTest extends TestCase
     {
         app(TenantContext::class)->set(null);
         $tenantId = (int) Tenant::query()->where('slug', 'standard-demo')->value('id');
+        $tenant = Tenant::query()->findOrFail($tenantId);
         $firstStore = Store::create([
             'tenant_id' => $tenantId,
             'store_uuid' => (string) Str::uuid(),
@@ -112,8 +115,20 @@ class MobileApiTest extends TestCase
             return $user;
         });
         $expectedStores = [
-            ['store_uuid' => $firstStore->store_uuid, 'name' => $firstStore->name],
-            ['store_uuid' => $secondStore->store_uuid, 'name' => $secondStore->name],
+            [
+                'store_uuid' => $firstStore->store_uuid,
+                'name' => $firstStore->name,
+                'tenant_uuid' => $tenant->uuid,
+                'tenant_name' => $tenant->name,
+                'is_child_workspace' => false,
+            ],
+            [
+                'store_uuid' => $secondStore->store_uuid,
+                'name' => $secondStore->name,
+                'tenant_uuid' => $tenant->uuid,
+                'tenant_name' => $tenant->name,
+                'is_child_workspace' => false,
+            ],
         ];
 
         $login = $this->postJson('/api/v1/mobile/auth/login', [
@@ -127,6 +142,34 @@ class MobileApiTest extends TestCase
         $this->withMobileToken($token)->getJson('/api/v1/mobile/auth/me')
             ->assertOk()
             ->assertJsonPath('stores', $expectedStores);
+    }
+
+    public function test_mobile_owner_can_select_a_child_workspace_store_from_login_and_bootstrap(): void
+    {
+        app(TenantContext::class)->set(null);
+        $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+        $root = Tenant::query()->findOrFail($owner->homeTenantId());
+        $workspace = app(TenantWorkspaceService::class)->create($owner, 'Mobile Child Workspace', 'retail');
+        $childStore = Store::query()->where('tenant_id', $workspace->id)->firstOrFail();
+        $rootStore = Store::query()->where('tenant_id', $root->id)->firstOrFail();
+
+        $login = $this->postJson('/api/v1/mobile/auth/login', [
+            'email' => $owner->email,
+            'password' => 'DemoPass123!',
+            'device_name' => 'mobile-child-workspace',
+        ])->assertOk()
+            ->assertJsonPath('stores.0.store_uuid', $rootStore->store_uuid)
+            ->assertJsonPath('stores.0.is_child_workspace', false)
+            ->assertJsonPath('stores.1.store_uuid', $childStore->store_uuid)
+            ->assertJsonPath('stores.1.tenant_uuid', $workspace->uuid)
+            ->assertJsonPath('stores.1.tenant_name', $workspace->name)
+            ->assertJsonPath('stores.1.is_child_workspace', true);
+
+        $this->withMobileToken($login->json('token'))
+            ->getJson('/api/v1/mobile/bootstrap?store_uuid='.$childStore->store_uuid)
+            ->assertOk()
+            ->assertJsonPath('tenant.uuid', $workspace->uuid)
+            ->assertJsonPath('store_settings.store_uuid', $childStore->store_uuid);
     }
 
     public function test_mobile_bootstrap_is_tenant_scoped_and_contains_safe_offline_and_loyalty_data(): void
@@ -207,6 +250,26 @@ class MobileApiTest extends TestCase
             fn (): int => Sale::query()->value('id'),
         );
         $this->withMobileToken($token)->getJson("/api/v1/mobile/sales/{$freeSaleId}/receipt")->assertNotFound();
+    }
+
+    public function test_mobile_bootstrap_includes_category_color(): void
+    {
+        $admin = User::withoutGlobalScopes()->where('email', 'standard.admin@posdemo.test')->firstOrFail();
+        app(TenantContext::class)->set((int) $admin->tenant_id);
+        $category = Category::create([
+            'name' => 'Mobile Category Color',
+            'slug' => 'mobile-category-color',
+            'color' => '#16a34a',
+            'is_active' => true,
+        ]);
+        $token = $this->mobileToken($admin->email);
+
+        $this->withMobileToken($token)->getJson('/api/v1/mobile/bootstrap')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $category->id,
+                'color' => '#16a34a',
+            ]);
     }
 
     public function test_mobile_pin_verification_rejects_invalid_and_inactive_staff_pins(): void

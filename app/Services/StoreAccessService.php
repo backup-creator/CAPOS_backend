@@ -9,9 +9,18 @@ use Illuminate\Validation\ValidationException;
 
 class StoreAccessService
 {
-    public function storesFor(User $user): Builder
+    public function storesFor(User $user, bool $includeAccountWorkspaces = false): Builder
     {
-        $stores = Store::query()->where('tenant_id', $user->tenant_id);
+        $tenantIds = [$user->tenant_id];
+        if ($includeAccountWorkspaces && $user->role === 'tenant_admin') {
+            $tenantIds = app(TenantWorkspaceService::class)
+                ->workspacesFor($user)
+                ->pluck('id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+        }
+
+        $stores = Store::query()->whereIn('tenant_id', $tenantIds);
 
         if ($user->role !== 'tenant_admin') {
             $stores->whereHas('users', fn (Builder $query) => $query->whereKey($user->id));

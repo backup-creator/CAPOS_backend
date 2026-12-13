@@ -9,7 +9,9 @@ use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\SaaS\PlanEntitlementService;
+use App\Services\TenantProvisioner;
 use App\Services\TenantWorkspaceService;
+use App\Support\StoreArchetypes;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,8 +31,11 @@ class SaasTenantController extends Controller
         return response()->json(['plans' => $plans]);
     }
 
-    public function register(Request $request, TenantContext $tenantContext): JsonResponse
-    {
+    public function register(
+        Request $request,
+        TenantContext $tenantContext,
+        TenantProvisioner $provisioner,
+    ): JsonResponse {
         $data = $request->validate([
             'organization_name' => ['required', 'string', 'max:255'],
             'store_name' => ['nullable', 'string', 'max:255'],
@@ -41,7 +46,7 @@ class SaasTenantController extends Controller
         ]);
         $planCode = $data['plan_code'] ?? 'starter_free';
 
-        $result = DB::transaction(function () use ($data, $planCode, $tenantContext): array {
+        $result = DB::transaction(function () use ($data, $planCode, $tenantContext, $provisioner): array {
             $tenant = Tenant::create([
                 'uuid' => (string) Str::uuid(),
                 'name' => $data['organization_name'],
@@ -50,13 +55,19 @@ class SaasTenantController extends Controller
                 'store_mode' => 'retail',
             ]);
 
-            return $tenantContext->run((int) $tenant->id, function () use ($data, $planCode, $tenant): array {
-                $store = Store::create([
-                    'tenant_id' => $tenant->id,
-                    'store_uuid' => (string) Str::uuid(),
-                    'name' => $data['store_name'] ?? $data['organization_name'],
-                    'tax_regime' => 'NON_VAT',
-                ]);
+            return $tenantContext->run((int) $tenant->id, function () use (
+                $data,
+                $planCode,
+                $tenant,
+                $provisioner,
+            ): array {
+                $storeMode = 'retail';
+                $store = $provisioner->provisionPrimaryStore(
+                    $tenant,
+                    $data['store_name'] ?? $data['organization_name'],
+                    $storeMode,
+                    StoreArchetypes::modulesForPreset($storeMode),
+                );
                 $user = User::create([
                     'tenant_id' => $tenant->id,
                     'name' => $data['owner_name'],

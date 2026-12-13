@@ -5,6 +5,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\Store;
+use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\TenantApiUsageDaily;
 use App\Models\TenantSubscription;
@@ -32,6 +33,17 @@ test('creates an isolated starter tenant with an active subscription and a versi
     $tenant = Tenant::query()->findOrFail($response->json('tenant.id'));
     $store = Store::query()->where('store_uuid', $response->json('store_uuid'))->firstOrFail();
     expect($store->tenant_id)->toBe($tenant->id);
+    $settings = app(TenantContext::class)->run(
+        (int) $tenant->id,
+        fn (): StoreSetting => StoreSetting::query()->firstOrFail(),
+    );
+    expect($settings->store_mode)->toBe('retail')
+        ->and($settings->theme_key)->toBe('default')
+        ->and($settings->payment_config['cash']['enabled'])->toBeTrue();
+    $this->actingAs(User::withoutGlobalScopes()->findOrFail($response->json('user.id')))
+        ->patch('/settings/appearance/theme', ['theme_key' => 'default'])
+        ->assertRedirect('/settings/appearance')
+        ->assertSessionHasNoErrors();
     $this->assertDatabaseHas('tenant_subscriptions', [
         'tenant_id' => $tenant->id,
         'plan_code' => 'starter_free',

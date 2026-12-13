@@ -362,6 +362,23 @@ class PosApiTest extends TestCase
             ->assertJsonPath('synced_uuids.sales', []);
     }
 
+    public function test_terminal_sync_pull_accepts_the_selected_store_for_a_multi_store_owner(): void
+    {
+        $owner = User::withoutGlobalScopes()->where('email', 'premium.admin@posdemo.test')->firstOrFail();
+        $tenantId = (int) $owner->homeTenantId();
+        $store = app(TenantContext::class)->run($tenantId, fn (): Store => Store::create([
+            'tenant_id' => $tenantId,
+            'store_uuid' => (string) Str::uuid(),
+            'name' => 'Terminal Pull Branch',
+            'tax_regime' => 'NON_VAT',
+        ]));
+
+        $this->actingAs($owner)
+            ->getJson('/pos/terminal/sync/pull?store_uuid='.$store->store_uuid)
+            ->assertOk()
+            ->assertJsonStructure(['products', 'categories', 'synced_at']);
+    }
+
     public function test_product_edits_accept_method_spoofed_form_posts(): void
     {
         $tenant = Tenant::query()->where('slug', 'standard-demo')->firstOrFail();

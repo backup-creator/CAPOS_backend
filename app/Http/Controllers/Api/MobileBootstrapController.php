@@ -41,7 +41,7 @@ class MobileBootstrapController extends Controller
         ]);
         $tenant = Tenant::query()->findOrFail($user->tenant_id);
         $store = $storeAccess->resolve($user, $data['store_uuid'] ?? null);
-        $stores = $storeAccess->storesFor($user)->orderBy('id')->get(['store_uuid', 'name']);
+        $stores = $payloads->authorizedStores($user, $storeAccess);
         $identity = $payloads->identity($user, $tenant, $entitlements, $plans, $storeAccess);
         $vatRegistered = (bool) ($identity['store_settings']['vat_registered'] ?? false);
         $identity['store_settings'] = [
@@ -106,7 +106,7 @@ class MobileBootstrapController extends Controller
                 ->where('is_active', true)
                 ->orderBy('sort_order')
                 ->orderBy('name')
-                ->get(['id', 'name', 'slug', 'sort_order']),
+                ->get(['id', 'name', 'slug', 'sort_order', 'color']),
             'products' => $products->map(function (Product $product) use ($activeBatchLogs, $tenant): array {
                 $activeBatches = $activeBatchLogs->get($product->id, collect())
                     ->map(fn (InventoryLog $log): array => [

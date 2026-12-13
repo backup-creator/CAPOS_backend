@@ -2,18 +2,22 @@
 
 namespace App\Services;
 
-use App\Models\Store;
-use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\SaaS\PlanEntitlementService;
 use App\Support\StoreArchetypes;
-use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class TenantWorkspaceService
 {
+    public function __construct(
+        private readonly PlanEntitlementService $entitlements,
+        private readonly TenantProvisioner $provisioner,
+    ) {}
+
     public function rootForUser(User $user): Tenant
     {
         $homeTenant = Tenant::withTrashed()->findOrFail($user->homeTenantId());
@@ -97,6 +101,12 @@ class TenantWorkspaceService
         abort_unless(array_key_exists($storeMode, StoreArchetypes::presets()), 422);
 
         $root = $this->rootForUser($user);
+        $availableModules = $this->entitlements->plan($root)['limits']['modules'] ?? [];
+        if (array_diff(StoreArchetypes::modulesForPreset($storeMode), $availableModules)) {
+            throw ValidationException::withMessages([
+                'store_mode' => ['This business preset requires a higher plan. Choose another preset or upgrade your plan.'],
+            ]);
+        }
 
         return DB::transaction(function () use ($root, $name, $storeMode): Tenant {
             $workspace = Tenant::create([
@@ -108,21 +118,12 @@ class TenantWorkspaceService
                 'store_mode' => $storeMode,
             ]);
 
-            app(TenantContext::class)->run((int) $workspace->id, function () use ($workspace, $name, $storeMode): void {
-                Store::create([
-                    'tenant_id' => $workspace->id,
-                    'store_uuid' => (string) Str::uuid(),
-                    'name' => $name,
-                    'tax_regime' => 'NON_VAT',
-                    'vat_registered' => false,
-                ]);
-                StoreSetting::create([
-                    'tenant_id' => $workspace->id,
-                    'store_name' => $name,
-                    'store_mode' => $storeMode,
-                    'enabled_modules' => StoreArchetypes::modulesForPreset($storeMode),
-                ]);
-            });
+            $this->provisioner->provisionPrimaryStore(
+                $workspace,
+                $name,
+                $storeMode,
+                StoreArchetypes::modulesForPreset($storeMode),
+            );
 
             return $workspace;
         });

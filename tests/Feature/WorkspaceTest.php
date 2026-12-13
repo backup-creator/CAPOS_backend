@@ -2,12 +2,14 @@
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\TenantWorkspaceService;
 use App\Support\TenantContext;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -45,7 +47,13 @@ test('owner can create and switch to an isolated business workspace under one su
     $this->assertDatabaseHas('store_settings', [
         'tenant_id' => $workspace->id,
         'store_mode' => 'cafe',
+        'theme_key' => 'default',
     ]);
+    $workspaceSettings = app(TenantContext::class)->run(
+        (int) $workspace->id,
+        fn (): StoreSetting => StoreSetting::query()->firstOrFail(),
+    );
+    expect($workspaceSettings->payment_config['cash']['enabled'])->toBeTrue();
     $this->assertDatabaseMissing('tenant_subscriptions', ['tenant_id' => $workspace->id]);
 
     $this->get('/products')->assertOk()->assertInertia(fn (Assert $page) => $page
@@ -90,6 +98,21 @@ test('owner can create and switch to an isolated business workspace under one su
         'workspace_uuid' => $root->uuid,
         'return_to' => 'https://example.com',
     ])->assertRedirect('/dashboard');
+});
+
+test('workspace creation rejects business presets unavailable on the account plan', function () {
+    $owner = User::withoutGlobalScopes()->where('email', 'free.admin@posdemo.test')->firstOrFail();
+
+    try {
+        app(TenantWorkspaceService::class)->create($owner, 'Pharmacy Workspace', 'specialty_expiry');
+        $this->fail('A preset unavailable on the plan must be rejected.');
+    } catch (ValidationException $exception) {
+        $this->assertArrayHasKey('store_mode', $exception->errors());
+    }
+
+    $this->assertDatabaseMissing('tenants', [
+        'name' => 'Pharmacy Workspace',
+    ]);
 });
 
 test('workspace limit is shared by the owner account and other tenants cannot be selected', function () {

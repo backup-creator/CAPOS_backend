@@ -5,13 +5,12 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\Plan;
-use App\Models\Store;
-use App\Models\StoreSetting;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Services\TenantAuditLogger;
+use App\Services\TenantProvisioner;
 use App\Support\StoreArchetypes;
 use App\Support\TenantContext;
 use Illuminate\Auth\Events\Registered;
@@ -68,7 +67,7 @@ class RegisteredUserController extends Controller
      *
      * @throws ValidationException
      */
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, TenantProvisioner $provisioner): RedirectResponse
     {
         $data = $request->validate([
             'organization_name' => ['nullable', Rule::requiredIf($request->filled('plan_code')), 'string', 'max:255'],
@@ -105,6 +104,7 @@ class RegisteredUserController extends Controller
 
         $result = DB::transaction(function () use (
             $request,
+            $provisioner,
             $plan,
             $planCode,
             $trialDays,
@@ -124,6 +124,7 @@ class RegisteredUserController extends Controller
 
             return app(TenantContext::class)->run((int) $tenant->id, function () use (
                 $request,
+                $provisioner,
                 $plan,
                 $planCode,
                 $trialDays,
@@ -133,12 +134,12 @@ class RegisteredUserController extends Controller
                 $storeMode,
                 $enabledModules,
             ): array {
-                Store::create([
-                    'tenant_id' => $tenant->id,
-                    'store_uuid' => (string) Str::uuid(),
-                    'name' => $storeName,
-                    'tax_regime' => 'NON_VAT',
-                ]);
+                $provisioner->provisionPrimaryStore(
+                    $tenant,
+                    $storeName,
+                    $storeMode,
+                    $enabledModules,
+                );
                 $user = User::create([
                     'tenant_id' => $tenant->id,
                     'name' => $ownerName,
@@ -146,19 +147,6 @@ class RegisteredUserController extends Controller
                     'password' => Hash::make($request->password),
                     'role' => 'tenant_admin',
                     'is_active' => true,
-                ]);
-
-                StoreSetting::create([
-                    'store_name' => $storeName,
-                    'store_mode' => $storeMode,
-                    'enabled_modules' => $enabledModules,
-                    'receipt_footer' => 'THIS IS NOT AN OFFICIAL RECEIPT / SALES INVOICE - FOR INTERNAL USE ONLY',
-                    'payment_config' => [
-                        'cash' => ['enabled' => true],
-                        'gcash' => ['enabled' => true],
-                        'maya' => ['enabled' => false],
-                        'bank_transfer' => ['enabled' => false],
-                    ],
                 ]);
 
                 $isTrial = $trialDays > 0;
