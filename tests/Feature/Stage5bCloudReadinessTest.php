@@ -121,14 +121,15 @@ it('seeds synthetic demo tenants idempotently with configured plans and starter 
 
     $platformAdmin = $seededUsers->firstWhere('email', 'platform.admin@capos.example.test');
     app(TenantContext::class)->set(null);
+    $demoPassword = config('app.demo_seed_password') ?: 'CaposDemo!2026';
     expect(Hash::check(
-        (string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'),
+        $demoPassword,
         $platformAdmin->password,
     ))->toBeTrue();
 
     $this->post('/login', [
         'email' => $platformAdmin->email,
-        'password' => (string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'),
+        'password' => $demoPassword,
     ])->assertRedirect('/admin/dashboard');
     $this->get('/admin/dashboard')->assertOk();
 
@@ -152,6 +153,41 @@ it('seeds synthetic demo tenants idempotently with configured plans and starter 
         ->toBe('starter_free')
         ->and($starterSubscription->status)
         ->toBe('active');
+});
+
+it('seeds presentation tenants in production without creating another platform admin', function () {
+    $this->app->instance('env', 'production');
+    config(['app.demo_seed_password' => 'PresentationOnly!2026Secure']);
+
+    app(Mcs534DemoSeeder::class)->run();
+
+    $demoUsers = User::withoutGlobalScopes()
+        ->whereIn('email', [
+            'starter.admin@capos.example.test',
+            'starter.staff@capos.example.test',
+            'standard.admin@capos.example.test',
+            'standard.staff@capos.example.test',
+            'premium.admin@capos.example.test',
+            'premium.staff@capos.example.test',
+        ])
+        ->get();
+
+    expect($demoUsers)->toHaveCount(6)
+        ->and(User::withoutGlobalScopes()->where('email', 'platform.admin@capos.example.test')->exists())->toBeFalse();
+
+    foreach ($demoUsers as $demoUser) {
+        expect($demoUser->hasVerifiedEmail())->toBeTrue()
+            ->and(Hash::check('PresentationOnly!2026Secure', $demoUser->password))->toBeTrue();
+    }
+});
+
+it('requires a long demo password before seeding presentation tenants in production', function () {
+    $this->app->instance('env', 'production');
+    config(['app.demo_seed_password' => 'short']);
+    $this->expectException(RuntimeException::class);
+    $this->expectExceptionMessage('Set DEMO_SEED_PASSWORD');
+
+    app(Mcs534DemoSeeder::class)->run();
 
     expect(Product::withoutGlobalScopes()->where('tenant_id', $starter->id)->where('is_active', true)->count())->toBe(14)
         ->and(Store::query()->where('tenant_id', $starter->id)->count())->toBe(1)

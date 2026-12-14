@@ -30,19 +30,27 @@ class Mcs534DemoSeeder extends Seeder
             throw new RuntimeException('Unable to synchronize CA-POS plans before seeding demo data.');
         }
 
-        $password = Hash::make((string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'));
+        $isProduction = app()->environment('production');
+        $demoPassword = config('app.demo_seed_password');
+        if ($isProduction && (! is_string($demoPassword) || mb_strlen(trim($demoPassword)) < 16)) {
+            throw new RuntimeException('Set DEMO_SEED_PASSWORD to a unique password of at least 16 characters before seeding production demo tenants.');
+        }
 
-        $platformAdmin = User::withoutGlobalScopes()->updateOrCreate(
-            ['email' => 'platform.admin@capos.example.test'],
-            [
-                'tenant_id' => null,
-                'name' => 'CA-POS Synthetic Platform Admin',
-                'password' => $password,
-                'role' => 'platform_admin',
-                'is_active' => true,
-            ],
-        );
-        $platformAdmin->markEmailAsVerified();
+        $password = Hash::make($demoPassword ?: 'CaposDemo!2026');
+
+        if (! $isProduction) {
+            $platformAdmin = User::withoutGlobalScopes()->updateOrCreate(
+                ['email' => 'platform.admin@capos.example.test'],
+                [
+                    'tenant_id' => null,
+                    'name' => 'CA-POS Synthetic Platform Admin',
+                    'password' => $password,
+                    'role' => 'platform_admin',
+                    'is_active' => true,
+                ],
+            );
+            $platformAdmin->markEmailAsVerified();
+        }
 
         foreach ($this->tenants() as $definition) {
             DB::transaction(function () use ($definition, $password): void {

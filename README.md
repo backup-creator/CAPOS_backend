@@ -58,7 +58,7 @@ Use the PHP development server at `http://127.0.0.1:8000`. For Vite hot reload, 
 
 The default database seeder creates synthetic local/test fixtures. Their credentials and PINs are intentionally not documented here; create or reset local accounts through the application or test factories. Never reuse development fixtures in production.
 
-The curated Stage 5B synthetic demo accounts are created by `Mcs534DemoSeeder` (see below). Set `DEMO_SEED_PASSWORD` locally before seeding, and do not reuse it for production accounts. The platform operations panel is served by Filament at `/admin`; only active `platform_admin` accounts can sign in. The public site and tenant workspace remain Inertia/Vue.
+The curated Stage 5B synthetic demo accounts are created by `Mcs534DemoSeeder` (see below). Set a unique `DEMO_SEED_PASSWORD` before seeding; production requires at least 16 characters. Production seeding creates only synthetic tenant accounts and never creates an additional Filament platform admin. The platform operations panel is served by Filament at `/admin`; only active `platform_admin` accounts can sign in. The public site and tenant workspace remain Inertia/Vue.
 
 ## Environment configuration
 
@@ -73,7 +73,7 @@ Copy [.env.example](.env.example) to `.env` for local work. For a deployment, in
 | `CAPOS_ENFORCE_SAAS_ENTITLEMENTS`, `CAPOS_LEGACY_POS_COMPATIBILITY` | SaaS policy and retired web POS compatibility | Keep entitlements enabled and legacy web POS compatibility disabled. |
 | `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | Simulated billing and webhook authenticity | Keep `sandbox_simulated`; replace the example secret through a secret manager. |
 | `AUTO_MIGRATE` | Container startup migrations and plan sync | Enable only when the deployment strategy explicitly allows startup migrations. |
-| `DEMO_SEED_PASSWORD` | Password for synthetic demo users | Local/demo use only; never use as a production credential. |
+| `DEMO_SEED_PASSWORD` | Password for synthetic demo users | Configure a unique secret of at least 16 characters before seeding presentation tenants in production. Never reuse a platform-admin password. |
 
 ## Docker and PaaS deployment
 
@@ -166,10 +166,10 @@ Do not run load tests against a production tenant without explicit capacity appr
 After migrations, run the curated demo data seeder with:
 
 ```sh
-php artisan db:seed --class="Database\\Seeders\\Mcs534DemoSeeder"
+php artisan db:seed --class="Database\\Seeders\\Mcs534DemoSeeder" --force
 ```
 
-It synchronizes plans and creates the Platform Admin plus the Cloud Starter Free, Cloud Standard, and Cloud Premium synthetic tenants. All demo emails use `@capos.example.test`; the Cloud Starter tenant has 14 active SKUs for the upgrade-limit demo. Set `DEMO_SEED_PASSWORD` in a local, untracked `.env` before seeding. Never run this seeder against a production tenant database.
+It synchronizes plans and creates the Cloud Starter Free, Cloud Standard, and Cloud Premium synthetic tenants. All demo emails use `@capos.example.test`; the Cloud Starter tenant has 14 active SKUs for the upgrade-limit demo. In local/test environments it also creates a synthetic Platform Admin. In production, set `DEMO_SEED_PASSWORD` to a unique secret of at least 16 characters first; production seeding creates only tenant demo users and does not create another platform admin. These tenants contain synthetic sales and billing data.
 
 ## Backups
 
