@@ -63,7 +63,7 @@ class MobileBootstrapController extends Controller
             ])
             ->get([
                 'id', 'category_id', 'name', 'sku', 'barcode', 'image_path', 'cost_price', 'selling_price',
-                'wholesale_price', 'stock_qty', 'low_stock_threshold', 'unit_name', 'purchase_unit_name',
+                'wholesale_price', 'stock_qty', 'low_stock_threshold', 'reorder_level', 'unit_name', 'purchase_unit_name',
                 'units_per_purchase', 'has_variants', 'track_inventory', 'notes', 'batch_number', 'expiry_date',
                 'tax_category',
             ]);
@@ -98,6 +98,7 @@ class MobileBootstrapController extends Controller
         return response()->json([
             'tenant' => $identity['tenant'],
             'entitlements' => $identity['entitlements'],
+            'permissions' => $identity['permissions'],
             'subscription' => $identity['subscription'],
             'store_settings' => $identity['store_settings'],
             'stores' => $stores,
@@ -132,7 +133,7 @@ class MobileBootstrapController extends Controller
                 return [
                     ...$product->only([
                         'id', 'category_id', 'name', 'sku', 'barcode', 'image_path', 'cost_price',
-                        'selling_price', 'wholesale_price', 'stock_qty', 'low_stock_threshold', 'unit_name',
+                        'selling_price', 'wholesale_price', 'stock_qty', 'low_stock_threshold', 'reorder_level', 'unit_name',
                         'purchase_unit_name', 'units_per_purchase', 'has_variants', 'track_inventory',
                         'notes', 'batch_number', 'expiry_date', 'tax_category',
                     ]),

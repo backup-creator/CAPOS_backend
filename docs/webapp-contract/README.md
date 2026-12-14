@@ -58,6 +58,12 @@ specific endpoint has already implemented every requirement.
 - Browser mutations use Laravel web routes and session authentication. They
   MUST use Inertia's form/router patterns or a normal same-origin form so
   Laravel session validation errors and redirect behavior are preserved.
+- Public registration creates a tenant administrator and sends email
+  verification. A signed verification link is required before the new account
+  can use verified tenant pages; login alone does not bypass this requirement.
+- Login uses the browser `/login` route. Platform administrators are directed
+  to `/admin`; tenant users are directed to `/pos/terminal`; tenant
+  administrators use the tenant workspace.
 - The authenticated user's permissions are enforced server-side. Hiding a
   control in Vue is not authorization.
 - Login, registration, password reset, verification, and logout use the
@@ -91,7 +97,7 @@ the mobile contract.
 | `/workspaces`, `/billing`                                                     | Workspace and subscription management | Tenant administrator                                                                    |
 | `/products`, `/inventory`, `/sales`, `/shifts`, `/store-settings`, `/loyalty` | Store administration and reports      | Authenticated tenant context; write permissions and entitlements are enforced per route |
 | `/users`                                                                      | Tenant staff administration           | Tenant administrator                                                                    |
-| `/platform/*`                                                                 | Platform operations                   | Platform administrator                                                                  |
+| `/platform/*`, `/admin/*`                                                     | Platform operations                   | Active platform administrator; Filament checks `User::canAccessPanel`                   |
 
 The browser POS terminal is available at `/pos/terminal` by default. Set
 `CAPOS_LEGACY_POS_COMPATIBILITY=false` to disable it and return `410 Gone` for
@@ -151,6 +157,15 @@ Do not silently reshape an existing endpoint that has an active client.
 
 - Web page routes use Laravel's session guard. Login establishes a session;
   logout invalidates it.
+- New tenant registrations must verify their email before using routes behind
+  the `verified` middleware. Verification links are signed and rate-limited;
+  resend is available to the authenticated user.
+- The Filament panel uses the web guard at `/admin`. Only an active
+  `platform_admin` may access it; tenant administrators and staff use `/login`
+  for the tenant app and MUST NOT be granted Filament access.
+- The legacy `/platform/*` interface is separately guarded by the
+  `platform.admin` middleware. Both platform surfaces enforce authorization
+  server-side.
 - Browser JSON calls use the same-origin session through Sanctum's
   stateful API middleware and must include CSRF protection for mutations.
 - Native mobile requests use the mobile API and a Sanctum bearer token as

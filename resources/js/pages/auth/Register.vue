@@ -291,7 +291,7 @@ function submit() {
                                             Suggest strong password
                                         </button>
                                     </div>
-                                    <p class="text-xs leading-5 text-[#657365]">
+                                    <p class="min-h-10 text-xs leading-5 text-[#657365]">
                                         Generates a unique 20-character password with uppercase, lowercase, numbers, and symbols.
                                     </p>
                                     <div class="relative">
@@ -320,6 +320,7 @@ function submit() {
                                 </div>
                                 <div class="grid gap-2">
                                     <Label for="password_confirmation" class="font-semibold text-[#36513f]">Confirm password</Label>
+                                    <p class="min-h-10 text-xs leading-5 text-[#657365]">Enter the same password again to confirm.</p>
                                     <div class="relative">
                                         <Input
                                             id="password_confirmation"

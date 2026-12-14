@@ -47,13 +47,14 @@ class MobileApiTest extends TestCase
                 'token',
                 'user' => ['id', 'name', 'email', 'role'],
                 'tenant' => ['id', 'name', 'slug', 'store_archetype'],
+                'permissions' => ['can_manage_catalog', 'can_adjust_stock', 'can_manage_staff'],
                 'entitlements' => ['plan', 'available_modules', 'enabled_modules'],
                 'subscription' => ['status', 'cancel_at_period_end', 'trial_ends_at', 'current_period_end', 'grace_period_ends_at'],
                 'stores' => [['store_uuid', 'name', 'tenant_uuid', 'tenant_name', 'is_child_workspace']],
                 'receipt_settings' => ['store_name', 'receipt_footer_note', 'receipt_paper_width'],
             ]);
         $this->assertEqualsCanonicalizing(
-            ['token', 'user', 'stores', 'tenant', 'entitlements', 'subscription', 'store_settings', 'receipt_settings'],
+            ['token', 'user', 'permissions', 'stores', 'tenant', 'entitlements', 'subscription', 'store_settings', 'receipt_settings'],
             array_keys($first->json()),
         );
         $firstToken = $first->json('token');
@@ -180,6 +181,9 @@ class MobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('tenant.slug', 'standard-demo')
             ->assertJsonPath('tenant.store_archetype', 'restaurant')
+            ->assertJsonPath('permissions.can_manage_catalog', true)
+            ->assertJsonPath('permissions.can_adjust_stock', true)
+            ->assertJsonPath('permissions.can_manage_staff', true)
             ->assertJsonPath('entitlements.plan.slug', 'standard')
             ->assertJsonPath('entitlements.plan.code', 'cloud_standard')
             ->assertJsonPath('entitlements.features.cloud_hq_reports', true)
@@ -202,7 +206,7 @@ class MobileApiTest extends TestCase
                 'latest_z_reading',
             ]);
         $this->assertEqualsCanonicalizing([
-            'tenant', 'entitlements', 'subscription', 'store_settings', 'stores', 'receipt_settings',
+            'tenant', 'entitlements', 'permissions', 'subscription', 'store_settings', 'stores', 'receipt_settings',
             'categories', 'products', 'staff', 'loyalty_program', 'loyalty_customers',
             'business_day', 'current_shift', 'latest_z_reading', 'synced_at',
         ], array_keys($response->json()));

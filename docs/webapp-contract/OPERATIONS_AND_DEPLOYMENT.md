@@ -55,6 +55,9 @@ Inject secrets from a deployment secret manager. At minimum, configure:
 - `PAYMENT_WEBHOOK_SECRET` as a unique secret.
 - `PLATFORM_ADMIN_EMAIL` and a strong `PLATFORM_ADMIN_PASSWORD` for
   production platform administration.
+- `DEMO_SEED_PASSWORD` only when intentionally creating production
+  presentation tenants; use a unique secret of at least 16 characters, never
+  reuse the platform-admin password, and do not expose it in logs or demos.
 
 Never commit `.env` or paste secret values into documentation, logs, or
 support messages. Configure mail delivery before relying on password reset or
@@ -90,8 +93,19 @@ The Dockerfile builds the Vue assets and runs Apache/PHP on the configured
 
 For a production database, run migrations with `--force` after taking a
 verified backup. Never run `migrate:fresh` against a persistent production
-database. The production seeder is intended to create/update plans and the
-configured platform administrator; it does not create demo tenants.
+database. The default `DatabaseSeeder` creates/updates plans and the
+configured platform administrator. Presentation tenants are separate and
+optional: after deploying the current `Mcs534DemoSeeder`, configuring
+`DEMO_SEED_PASSWORD`, and clearing cached configuration, run:
+
+```sh
+php artisan config:clear
+php artisan db:seed --class="Database\\Seeders\\Mcs534DemoSeeder" --force
+```
+
+In production this creates synthetic tenant users and sales/billing data but
+does not create another platform administrator. Demo users share the
+configured demo password. Seeders are not a substitute for backups.
 
 ## 4. Scheduler, queue, health, and logs
 
@@ -141,6 +155,10 @@ recovery point using the runbook.
 
 - [ ] `/health` or `/api/health` reports a healthy application and database.
 - [ ] Login, logout, session persistence, and password reset work.
+- [ ] New signup email verification and resend-link flow work with the
+      configured production mail transport.
+- [ ] Only the active platform admin can enter `/admin`; tenant accounts use
+      `/login` and cannot access Filament.
 - [ ] Tenant users cannot access another tenant's workspace or platform
       administration.
 - [ ] Workspace switching preserves the destination page when supported.

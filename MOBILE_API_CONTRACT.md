@@ -23,6 +23,10 @@ authorized stores in the active tenant.
 - `subscription`: `status`, `cancel_at_period_end`, `trial_ends_at`,
   `current_period_end`, and `grace_period_ends_at`. Dates are ISO-8601 strings
   or `null`; `status` is a string or `null`.
+- `permissions`: `can_manage_catalog`, `can_adjust_stock`, and
+  `can_manage_staff`. Owners (`tenant_admin`) and managers can manage the
+  catalog and stock; only owners can manage staff and PINs. Cashier capability
+  values are all `false`.
 - Identity `store_settings`: `allow_negative_stock`,
   `require_pin_for_line_void`, `vat_registered`, `vat_rate`, `payment_config`,
   and `updated_at`. Bootstrap additionally returns the selected
@@ -55,6 +59,10 @@ Store UUIDs are server branch IDs, not the local Standalone license ID.
 
 The current mobile route set is: `POST /auth/login`, `POST /auth/logout`,
 `GET /auth/me`, `GET /bootstrap`, `PATCH /store-settings`,
+`POST /categories`, `PATCH|DELETE /categories/{category}`,
+`POST /products`, `PATCH|DELETE /products/{product}`,
+`POST /inventory/adjust`, `GET|POST /staff`, `PATCH /staff/{user}`,
+`PATCH /staff/{user}/pin`,
 `POST /admin-bridge-token`, `POST /pin/verify`,
 `GET /business-day/current`, `POST /business-day/start`,
 `POST /business-day/reopen`, `GET /business-day/z-reading-preview`,
@@ -63,6 +71,38 @@ The current mobile route set is: `POST /auth/login`, `POST /auth/logout`,
 `GET|POST /loyalty/customers`, `POST /sales/sync`,
 `GET /sales/{sale}/receipt`, `POST /refunds/sync`,
 `POST /drawer/petty-cash/sync`, and `POST /loyalty/points/sync`.
+
+## Mobile cloud backoffice
+
+All backoffice mutations require an active subscription. Owners and managers
+may create, update, and archive categories and products. Product creation may
+include an authorized `store_uuid` and an initial non-negative `stock_qty`;
+the API creates that store's inventory row and records non-zero initial stock
+in `inventory_logs`. `reorder_level` is accepted and kept consistent with the
+web backoffice's `low_stock_threshold`.
+
+`POST /inventory/adjust` requires an authorized `store_uuid`, `product_id`,
+`type`, positive `quantity` (zero is allowed for `set`), and a `reason`.
+Supported types are `stock_in`, `stock_out`, `set`, `damage`, `spoilage`, and
+`adjustment`; `adjustment` also requires `direction` (`in` or `out`). Stock
+changes and their `inventory_logs` entries are committed atomically. Optional
+`batch_number` and `expiry_date` require the `specialty_expiry` module.
+
+Staff listing and mutations are owner-only. `POST /staff` creates a user with
+`name`, `email`, `role`, `password`, and `store_uuids` for non-owner roles.
+`PATCH /staff/{user}` updates those fields (password is optional on update);
+roles are `tenant_admin`, `manager`, or `tenant_user`. `manager_pin` and
+`pos_pin` may be supplied on create/update, or changed independently through
+`PATCH /staff/{user}/pin` using those fields and the corresponding
+`clear_manager_pin` / `clear_pos_pin` flags. Responses contain only
+`has_manager_pin` / `has_pos_pin` status flags, never PIN hashes or raw PINs.
+POS PIN changes use the same hash and offline-verifier generation as the
+existing PIN service and take effect immediately in `/pin/verify` and the
+next bootstrap.
+
+Every requested store, product, category, and staff record is resolved within
+the authenticated user's active tenant and store access. Cross-tenant records
+and stores not assigned to a manager return `404`.
 
 ## 1. Base URL, headers, and authentication
 

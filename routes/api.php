@@ -5,11 +5,15 @@ use App\Http\Controllers\Api\CloudHqCsvController;
 use App\Http\Controllers\Api\CloudHqReportingController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\MobileBootstrapController;
+use App\Http\Controllers\Api\MobileCategoryController;
+use App\Http\Controllers\Api\MobileInventoryController;
 use App\Http\Controllers\Api\MobilePettyCashController;
 use App\Http\Controllers\Api\MobilePointsLoyaltyController;
 use App\Http\Controllers\Api\MobilePosController;
+use App\Http\Controllers\Api\MobileProductController;
 use App\Http\Controllers\Api\MobileRefundController;
 use App\Http\Controllers\Api\MobileSalesController;
+use App\Http\Controllers\Api\MobileStaffController;
 use App\Http\Controllers\Api\MobileStoreSettingsController;
 use App\Http\Controllers\Api\PlatformSaasController;
 use App\Http\Controllers\Api\PosBusinessDayController;
@@ -115,6 +119,28 @@ Route::prefix('v1/mobile')->group(function () {
             Route::get('/bootstrap', [MobileBootstrapController::class, 'show'])->middleware('throttle:30,1');
             Route::patch('/store-settings', [MobileStoreSettingsController::class, 'update'])
                 ->middleware(['throttle:10,1', 'subscription.access']);
+            Route::post('/categories', [MobileCategoryController::class, 'store'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::patch('/categories/{category}', [MobileCategoryController::class, 'update'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::delete('/categories/{category}', [MobileCategoryController::class, 'destroy'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::post('/products', [MobileProductController::class, 'store'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::patch('/products/{product}', [MobileProductController::class, 'update'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::delete('/products/{product}', [MobileProductController::class, 'destroy'])
+                ->middleware(['mobile.backoffice:catalog', 'throttle:10,1', 'subscription.access']);
+            Route::post('/inventory/adjust', [MobileInventoryController::class, 'adjust'])
+                ->middleware(['mobile.backoffice:stock', 'throttle:10,1', 'subscription.access']);
+            Route::get('/staff', [MobileStaffController::class, 'index'])
+                ->middleware(['mobile.backoffice:staff', 'throttle:30,1']);
+            Route::post('/staff', [MobileStaffController::class, 'store'])
+                ->middleware(['mobile.backoffice:staff', 'throttle:10,1', 'subscription.access']);
+            Route::patch('/staff/{user}', [MobileStaffController::class, 'update'])
+                ->middleware(['mobile.backoffice:staff', 'throttle:10,1', 'subscription.access']);
+            Route::patch('/staff/{user}/pin', [MobileStaffController::class, 'updatePins'])
+                ->middleware(['mobile.backoffice:staff', 'throttle:10,1', 'subscription.access']);
             Route::post('/admin-bridge-token', [MobileAdminBridgeController::class, 'issue'])
                 ->middleware(['throttle:10,1', 'subscription.access']);
 

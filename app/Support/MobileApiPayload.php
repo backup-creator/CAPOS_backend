@@ -30,6 +30,11 @@ class MobileApiPayload
 
         return [
             'user' => $user->only(['id', 'name', 'email', 'role']),
+            'permissions' => [
+                'can_manage_catalog' => in_array($user->role, ['tenant_admin', 'manager'], true),
+                'can_adjust_stock' => in_array($user->role, ['tenant_admin', 'manager'], true),
+                'can_manage_staff' => $user->role === 'tenant_admin',
+            ],
             'stores' => $this->authorizedStores($user, $storeAccess),
             'tenant' => [
                 'id' => $tenant->id,

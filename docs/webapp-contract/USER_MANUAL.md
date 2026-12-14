@@ -6,7 +6,10 @@ POS workflow; see the [mobile user manual](../mobile-contract/USER_MANUAL.md).
 
 ## 1. Sign in and select a business
 
-1. Open the CA-POS site and sign in with your account at `/login`.
+1. Open the CA-POS site and sign in with your account at `/login`. New
+   registrations must verify their email from the signed link before opening
+   tenant workspace pages. If the link expires, sign in and request another
+   verification email.
 2. Use **Business workspaces** (`/workspaces`) to see businesses available to
    your account. Choose **Switch to business** to change the active business.
 3. Use **Add a business** to create a separate workspace and its first store.
@@ -111,10 +114,12 @@ settings. Sign out on shared devices.
 
 ## 7. Platform administration
 
-The `/platform` and `/admin` areas are for authorized platform administrators,
-not tenant staff. They provide platform-level tenant, plan, or licensing
-operations. Do not use platform tools to work around tenant authorization or
-subscription limits.
+The `/platform` and `/admin` areas are for active platform administrators,
+not tenant staff. Tenant admins and cashiers sign in through `/login`; only
+the dedicated `platform_admin` role can access the Filament `/admin` panel.
+These areas provide platform-level tenant, plan, or licensing operations. Do
+not use platform tools to work around tenant authorization or subscription
+limits.
 
 Platform administrators can manage public app releases in **App Downloads**
 under `/admin/download-releases`. Upload a signed APK and, optionally, a ZIP

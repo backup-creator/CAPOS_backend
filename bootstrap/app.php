@@ -3,6 +3,7 @@
 use App\Http\Middleware\AttachRequestContext;
 use App\Http\Middleware\EnforcePlanEntitlement;
 use App\Http\Middleware\EnforceTenantEntitlements;
+use App\Http\Middleware\EnsureMobileBackofficeCapability;
 use App\Http\Middleware\EnsureTenantNotSuspended;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -47,6 +48,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.usage' => TrackApiUsage::class,
             'tenant.suspended.guard' => EnsureTenantNotSuspended::class,
             'plan.entitlement' => EnforcePlanEntitlement::class,
+            'mobile.backoffice' => EnsureMobileBackofficeCapability::class,
         ]);
         $middleware->append([AttachRequestContext::class, SecurityHeaders::class, ForceHttps::class]);
         $middleware->web(append: [
