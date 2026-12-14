@@ -24,14 +24,14 @@ import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
 const page = usePage<{ auth: { user: { role: string } } }>();
-type SidebarNavItem = NavItem & { icon: LucideIcon; nativeTooltip?: boolean };
+type SidebarNavItem = NavItem & { icon: LucideIcon };
 type SidebarSection = { title: string; items: SidebarNavItem[] };
 
 const businessItems: SidebarNavItem[] = [
     { title: 'Loyalty Program', href: '/loyalty', icon: Award },
     { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
     { title: 'Business Settings', href: '/store-settings', icon: Settings },
-    { title: 'Team & Access', href: '/users', icon: Users, nativeTooltip: true },
+    { title: 'Team & Access', href: '/users', icon: Users },
 ];
 const locationItems: SidebarNavItem[] = [
     { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
@@ -139,7 +139,6 @@ const footerNavItems: NavItem[] = [];
                             title: item.title,
                             url: item.href,
                             icon: item.icon,
-                            nativeTooltip: item.nativeTooltip,
                         })),
                     }))
                 "
