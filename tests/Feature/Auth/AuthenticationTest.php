@@ -4,7 +4,6 @@ use App\Models\TenantSubscription;
 use App\Models\User;
 use App\Support\TenantContext;
 use Database\Seeders\DatabaseSeeder;
-use Inertia\Testing\AssertableInertia as Assert;
 
 test('login screen can be rendered', function () {
     $response = $this->get('/login');
@@ -24,7 +23,26 @@ test('users can authenticate using the login screen', function () {
     $response->assertRedirect(route('dashboard', absolute: false));
 });
 
-test('production login honors forwarded https and unverified tenant admins can reach the dashboard', function () {
+test('database seeder verifies platform and tenant demo accounts', function () {
+    $emails = [
+        'platform.admin@posdemo.test',
+        'free.admin@posdemo.test',
+        'free.cashier@posdemo.test',
+        'standard.admin@posdemo.test',
+        'standard.cashier@posdemo.test',
+        'premium.admin@posdemo.test',
+        'premium.cashier@posdemo.test',
+    ];
+    $users = User::withoutGlobalScopes()->whereIn('email', $emails)->get();
+
+    expect($users)->toHaveCount(count($emails));
+
+    foreach ($users as $user) {
+        expect($user->hasVerifiedEmail())->toBeTrue();
+    }
+});
+
+test('production login honors forwarded https and sends unverified tenant admins to email verification', function () {
     $this->seed(DatabaseSeeder::class);
 
     $registration = $this->postJson('/api/v1/auth/register-tenant', [
@@ -55,8 +73,8 @@ test('production login honors forwarded https and unverified tenant admins can r
     $this->assertAuthenticatedAs($user);
     $this->withHeaders($headers + ['Referer' => 'https://candera.site/login'])
         ->get('/dashboard')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('Dashboard'));
+        ->assertRedirect(route('verification.notice', absolute: false));
+    $this->withHeaders($headers)->get('/verify-email')->assertOk();
 });
 
 test('tenant admins with unusable subscriptions are sent to billing instead of a redirect loop', function () {
@@ -72,6 +90,7 @@ test('tenant admins with unusable subscriptions are sent to billing instead of a
 
     $user = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
     app(TenantContext::class)->set(null);
+    $user->markEmailAsVerified();
     TenantSubscription::query()->where('tenant_id', $user->tenant_id)->update(['status' => 'canceled']);
     config(['app.env' => 'production']);
 

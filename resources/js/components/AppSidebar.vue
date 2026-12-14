@@ -1,25 +1,39 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Archive, Award, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, Users, WalletCards, FileBarChart, KeyRound, Building2 } from 'lucide-vue-next';
 import type { LucideIcon } from 'lucide-vue-next';
+import {
+    Archive,
+    Award,
+    Building2,
+    ClipboardList,
+    FileBarChart,
+    KeyRound,
+    LayoutGrid,
+    Package,
+    ReceiptText,
+    Settings,
+    Users,
+    WalletCards,
+} from 'lucide-vue-next';
+import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
 const page = usePage<{ auth: { user: { role: string } } }>();
-type SidebarSection = { title: string; items: Array<NavItem & { icon: LucideIcon }> };
+type SidebarNavItem = NavItem & { icon: LucideIcon; nativeTooltip?: boolean };
+type SidebarSection = { title: string; items: SidebarNavItem[] };
 
-const businessItems: Array<NavItem & { icon: LucideIcon }> = [
+const businessItems: SidebarNavItem[] = [
     { title: 'Loyalty Program', href: '/loyalty', icon: Award },
     { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
     { title: 'Business Settings', href: '/store-settings', icon: Settings },
-    { title: 'Team & Access', href: '/users', icon: Users },
+    { title: 'Team & Access', href: '/users', icon: Users, nativeTooltip: true },
 ];
-const locationItems: Array<NavItem & { icon: LucideIcon }> = [
+const locationItems: SidebarNavItem[] = [
     { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
     { title: 'Inventory', href: '/inventory', icon: Archive },
     { title: 'Shifts', href: '/shifts', icon: ClipboardList },
@@ -29,23 +43,27 @@ const locationItems: Array<NavItem & { icon: LucideIcon }> = [
 const mainNavSections = computed<SidebarSection[]>(() => {
     const role = page.props.auth.user.role;
     if (role === 'tenant_user') {
-        return [{
-            title: 'My location',
-            items: [
-                { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
-                { title: 'Receipts', href: '/sales', icon: ReceiptText },
-            ],
-        }];
+        return [
+            {
+                title: 'My location',
+                items: [
+                    { title: 'My Shifts', href: '/shifts', icon: ClipboardList },
+                    { title: 'Receipts', href: '/sales', icon: ReceiptText },
+                ],
+            },
+        ];
     }
 
     if (role === 'platform_admin') {
-        return [{
-            title: 'Platform',
-            items: [
-                { title: 'Platform Console', href: '/platform/tenants', icon: Building2 },
-                { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
-            ],
-        }];
+        return [
+            {
+                title: 'Platform',
+                items: [
+                    { title: 'Platform Console', href: '/platform/tenants', icon: Building2 },
+                    { title: 'Pro Licensing', href: '/platform/licensing', icon: KeyRound },
+                ],
+            },
+        ];
     }
 
     if (role === 'manager') {
@@ -86,16 +104,25 @@ const footerNavItems: NavItem[] = [];
 </script>
 
 <template>
-    <Sidebar collapsible="icon" variant="inset" class="border-r border-sidebar-border/70 bg-sidebar-background">
+    <Sidebar collapsible="icon" variant="inset" class="bg-sidebar-background border-r border-sidebar-border/70">
         <SidebarHeader class="border-b border-sidebar-border/70 px-3 py-3">
             <SidebarMenu>
                 <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child tooltip="CA-POS" class="h-12 rounded-xl px-2 transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring">
-                        <Link :href="page.props.auth.user.role === 'tenant_user'
-                            ? route('pos.terminal')
-                            : page.props.auth.user.role === 'platform_admin'
-                                ? '/platform/tenants'
-                                : route('dashboard')">
+                    <SidebarMenuButton
+                        size="lg"
+                        as-child
+                        tooltip="CA-POS"
+                        class="h-12 rounded-xl px-2 transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                    >
+                        <Link
+                            :href="
+                                page.props.auth.user.role === 'tenant_user'
+                                    ? route('pos.terminal')
+                                    : page.props.auth.user.role === 'platform_admin'
+                                      ? '/platform/tenants'
+                                      : route('dashboard')
+                            "
+                        >
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>
@@ -104,10 +131,19 @@ const footerNavItems: NavItem[] = [];
         </SidebarHeader>
 
         <SidebarContent class="gap-1 px-2 py-4">
-            <NavMain :sections="mainNavSections.map((section) => ({
-                title: section.title,
-                items: section.items.map((item) => ({ title: item.title, url: item.href, icon: item.icon })),
-            }))" />
+            <NavMain
+                :sections="
+                    mainNavSections.map((section) => ({
+                        title: section.title,
+                        items: section.items.map((item) => ({
+                            title: item.title,
+                            url: item.href,
+                            icon: item.icon,
+                            nativeTooltip: item.nativeTooltip,
+                        })),
+                    }))
+                "
+            />
         </SidebarContent>
 
         <SidebarFooter class="border-t border-sidebar-border/70 p-3">

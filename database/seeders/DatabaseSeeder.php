@@ -100,7 +100,7 @@ class DatabaseSeeder extends Seeder
             ])->save();
 
             app(TenantContext::class)->run((int) $tenant->id, function () use ($tenant, $demo, $plans): void {
-                User::updateOrCreate(
+                $admin = User::updateOrCreate(
                     ['email' => $demo['admin_email']],
                     [
                         'tenant_id' => $tenant->id,
@@ -112,6 +112,7 @@ class DatabaseSeeder extends Seeder
                         'is_active' => true,
                     ],
                 );
+                $admin->markEmailAsVerified();
                 $cashier = User::updateOrCreate(
                     ['email' => $demo['cashier_email']],
                     [
@@ -124,6 +125,7 @@ class DatabaseSeeder extends Seeder
                         'is_active' => true,
                     ],
                 );
+                $cashier->markEmailAsVerified();
 
                 StoreSetting::updateOrCreate(['tenant_id' => $tenant->id], [
                     'store_name' => $tenant->name,
@@ -296,7 +298,7 @@ class DatabaseSeeder extends Seeder
             throw new \RuntimeException('Set PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD before seeding production.');
         }
 
-        User::withoutGlobalScopes()->updateOrCreate(
+        $admin = User::withoutGlobalScopes()->updateOrCreate(
             ['email' => $email],
             [
                 'tenant_id' => null,
@@ -307,6 +309,7 @@ class DatabaseSeeder extends Seeder
                 'is_active' => true,
             ],
         );
+        $admin->markEmailAsVerified();
     }
 
     private function seedPlans(): array

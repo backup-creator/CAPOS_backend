@@ -40,7 +40,9 @@ test('creates an isolated starter tenant with an active subscription and a versi
     expect($settings->store_mode)->toBe('retail')
         ->and($settings->theme_key)->toBe('default')
         ->and($settings->payment_config['cash']['enabled'])->toBeTrue();
-    $this->actingAs(User::withoutGlobalScopes()->findOrFail($response->json('user.id')))
+    $admin = User::withoutGlobalScopes()->findOrFail($response->json('user.id'));
+    $admin->markEmailAsVerified();
+    $this->actingAs($admin)
         ->patch('/settings/appearance/theme', ['theme_key' => 'default'])
         ->assertRedirect('/settings/appearance')
         ->assertSessionHasNoErrors();

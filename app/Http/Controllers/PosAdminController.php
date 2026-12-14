@@ -23,6 +23,7 @@ use App\Services\StoreInventoryService;
 use App\Services\TenantAuditLogger;
 use App\Services\TenantMediaService;
 use App\Support\StoreArchetypes;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -860,12 +861,18 @@ class PosAdminController extends Controller
         } elseif ($request->boolean('clear_pin')) {
             $attributes['pin_hash'] = null;
         }
+        $emailNeedsVerification = $managedUser === null || $managedUser->email !== $data['email'];
+        if ($managedUser && $emailNeedsVerification) {
+            $attributes['email_verified_at'] = null;
+        }
+
         if ($managedUser) {
             $managedUser->update($attributes);
             $savedUser = $managedUser;
         } else {
             $savedUser = User::create($attributes);
         }
+
         $storeIds = $data['role'] === 'tenant_admin'
             ? []
             : (array_key_exists('store_uuids', $data)
@@ -889,6 +896,10 @@ class PosAdminController extends Controller
             $posPins->setPin($savedUser, $data['pos_pin']);
         } elseif ($request->boolean('clear_pos_pin')) {
             $posPins->setPin($savedUser, null);
+        }
+
+        if ($emailNeedsVerification) {
+            event(new Registered($savedUser));
         }
 
         return back()->with('success', 'User saved.');

@@ -44,6 +44,7 @@ it('renders billing for a tenant administrator and redirects guests to login', f
         'plan_code' => 'starter_free',
     ])->assertCreated();
     $admin = User::withoutGlobalScopes()->findOrFail($registration->json('user.id'));
+    $admin->markEmailAsVerified();
     $tenantUser = app(TenantContext::class)->run($admin->tenant_id, fn () => User::withoutGlobalScopes()->create([
         'tenant_id' => $admin->tenant_id,
         'name' => 'Billing Staff',
@@ -52,6 +53,7 @@ it('renders billing for a tenant administrator and redirects guests to login', f
         'role' => 'tenant_user',
         'is_active' => true,
     ]));
+    $tenantUser->markEmailAsVerified();
 
     $this->actingAs($admin)->get('/billing')
         ->assertOk()

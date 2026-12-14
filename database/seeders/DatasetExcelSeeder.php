@@ -263,6 +263,7 @@ class DatasetExcelSeeder extends Seeder
                             'is_active' => true,
                         ],
                     );
+                    $admin->markEmailAsVerified();
 
                     StoreSetting::updateOrCreate(['tenant_id' => $tenant->id], [
                         'store_name' => $tenantData['store_name'],
@@ -431,6 +432,7 @@ class DatasetExcelSeeder extends Seeder
                                 'commission_rate' => $this->defaultCommissionRate($code, $staffName),
                             ],
                         );
+                        $staffUser->markEmailAsVerified();
                         $staffUser->stores()->syncWithoutDetaching([
                             $store->id => ['tenant_id' => $tenant->id],
                         ]);

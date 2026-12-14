@@ -53,7 +53,7 @@ Route::post('/privacy/consent', [AccountPrivacyController::class, 'consent'])
 Route::get('/mobile-bridge/login', [MobileAdminBridgeController::class, 'login'])
     ->middleware('throttle:20,1')->name('mobile-bridge.login');
 
-Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function () {
+Route::middleware(['auth', 'verified', 'tenant.context', 'tenant.admin'])->group(function () {
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::post('/workspaces', [WorkspaceController::class, 'store'])
         ->middleware(['plan.entitlement:max_workspaces', 'plan.entitlement:max_stores'])
@@ -70,9 +70,9 @@ Route::middleware(['auth', 'tenant.context', 'tenant.admin'])->group(function ()
 });
 
 Route::post('active-store', [StoreContextController::class, 'update'])
-    ->middleware(['auth', 'tenant.context'])->name('store-context.update');
+    ->middleware(['auth', 'verified', 'tenant.context'])->name('store-context.update');
 
-Route::middleware(['auth', 'tenant.context', 'subscription.access'])->group(function () {
+Route::middleware(['auth', 'verified', 'tenant.context', 'subscription.access'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('reports', [CloudHqWebController::class, 'reports'])->name('cloudhq.reports');
     Route::redirect('settings', '/store-settings')->name('cloudhq.settings');

@@ -82,6 +82,9 @@ class DownloadsTest extends TestCase
         $this->get(route('downloads.file', [$draft, 'apk']))->assertNotFound();
         $this->get(route('downloads.file', [$draft, 'zip']))->assertNotFound();
         $this->get('/sitemap.xml')->assertOk()->assertSee('/downloads', false);
+        $this->get('/robots.txt')
+            ->assertOk()
+            ->assertSee('Sitemap: '.rtrim(config('app.url'), '/').'/sitemap.xml', false);
     }
 
     public function test_a_release_cannot_be_published_without_an_apk(): void

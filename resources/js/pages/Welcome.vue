@@ -198,7 +198,6 @@ function locationAllowance(plan: ConfiguredPlan): string {
             property="og:description"
             content="Keep sales, inventory, and shifts moving across six Philippine business types, even when the connection drops."
         />
-        <meta property="og:image" content="/images/social-preview.svg" />
         <meta property="og:type" content="website" />
     </Head>
     <MarketingLayout>
@@ -344,7 +343,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                 Different counters. One calmer way to run them.
                             </h2>
                         </div>
-                        <p class="max-w-md text-sm leading-6 text-[#657365]">
+                        <p class="max-w-md text-sm leading-6 text-[#636f63]">
                             Choose the workflow that fits your business. Plan availability is clear before you sign up.
                         </p>
                     </div>
@@ -425,7 +424,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             <p class="text-xs font-black uppercase tracking-[0.18em] text-[#b37420]">Cloud subscriptions</p>
                             <h2 id="plans-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Start small. Grow at your pace.</h2>
                         </div>
-                        <p class="max-w-md text-sm leading-6 text-[#657365]">
+                        <p class="max-w-md text-sm leading-6 text-[#636f63]">
                             Compare Cloud benefits first, then review each plan’s limits, trial, and billing details.
                         </p>
                     </div>
@@ -491,11 +490,11 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             </Link>
                         </article>
                     </div>
-                    <p class="mt-5 text-sm leading-6 text-[#657365]">
+                    <p class="mt-5 text-sm leading-6 text-[#636f63]">
                         The included Cloud Premium allowance ({{ premiumIncludedLocations }}) is shared across all business workspaces in one account.
                         Additional locations cost {{ peso(premiumStoreAddonPrice) }} each per month.
                     </p>
-                    <p class="mt-7 text-xs leading-5 text-[#657365]">
+                    <p class="mt-7 text-xs leading-5 text-[#636f63]">
                         Prices and quotas come from the active CA-POS plan configuration. Billing checkout is simulated in this MVP; no real payment
                         is collected.
                     </p>
@@ -509,15 +508,15 @@ function locationAllowance(plan: ConfiguredPlan): string {
                         <h2 id="standalone-heading" class="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
                             A separate POS for device-only operations.
                         </h2>
-                        <p class="mt-3 text-sm leading-6 text-[#657365]">
+                        <p class="mt-3 text-sm leading-6 text-[#636f63]">
                             Standalone editions are offline app licensing options, not Cloud subscriptions. They do not include Cloud sync or the web portal.
                         </p>
                     </div>
                     <div class="mt-7 grid gap-5 md:grid-cols-2">
                         <article class="flex flex-col rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
-                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Free</p>
+                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#636f63]">Standalone Free</p>
                             <h3 class="mt-2 text-xl font-extrabold">Free Offline Download</h3>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 Run one store on one device without an internet connection, Cloud account, or web portal.
                             </p>
                             <ul class="mt-4 grid grow content-start gap-2 pl-5 text-sm leading-5 text-[#526354] marker:text-[#4f7454]">
@@ -533,9 +532,9 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             </Link>
                         </article>
                         <article class="flex flex-col rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
-                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Pro</p>
+                            <p class="text-xs font-black uppercase tracking-[0.14em] text-[#636f63]">Standalone Pro</p>
                             <h3 class="mt-2 text-xl font-extrabold">Offline License Key</h3>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 Everything in Free, plus more tools for growing a store:
                             </p>
                             <ul class="mt-4 grid grow content-start gap-2 pl-5 text-sm leading-5 text-[#526354] marker:text-[#4f7454]">
@@ -543,7 +542,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                 <li>Points loyalty, historical profit, and low-stock alerts</li>
                                 <li>Custom branding, 80 mm printing, and automatic cash-drawer kick</li>
                             </ul>
-                            <p class="mt-4 text-xs leading-5 text-[#657365]">
+                            <p class="mt-4 text-xs leading-5 text-[#636f63]">
                                 Pro needs a one-time CAPOS1 key for your Store ID. It works offline and does not add Cloud sync or a web portal.
                             </p>
                             <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -576,7 +575,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
                                 Can I use the POS without internet?
                             </summary>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 Cloud POS can queue supported sales on the device and sync when the connection returns. Standalone is offline-only on one device and has no Cloud sync.
                             </p>
                         </details>
@@ -584,7 +583,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
                                 What is the difference between Cloud Starter Free and Standalone Free?
                             </summary>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 Cloud Starter Free is a Cloud workspace with plan limits. Standalone Free is a single-device offline download with no Cloud account, sync, or web portal.
                             </p>
                         </details>
@@ -592,7 +591,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
                                 How does Cloud sync work across Android, Windows, and the web dashboard?
                             </summary>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 Cloud mode connects supported Android and Windows POS devices to the same workspace. Synced data is available through the web Admin Portal, including online dashboards and reports.
                             </p>
                         </details>
@@ -600,7 +599,7 @@ function locationAllowance(plan: ConfiguredPlan): string {
                             <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
                                 How do Standalone Pro offline licenses (CAPOS1) differ from Cloud subscriptions?
                             </summary>
-                            <p class="mt-3 text-sm leading-6 text-[#657365]">
+                            <p class="mt-3 text-sm leading-6 text-[#636f63]">
                                 In the app, open Store Backoffice → License &amp; Plan, copy the Store ID, and provide it to your license issuer. Paste the
                                 CAPOS1 token you receive into the activation field. The key unlocks Pro features for that store; it is not a Cloud
                                 subscription and does not provide Cloud sync or a web portal.

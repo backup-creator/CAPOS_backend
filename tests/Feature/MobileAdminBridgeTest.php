@@ -66,6 +66,7 @@ class MobileAdminBridgeTest extends TestCase
             'is_active' => true,
             ...app(PosPinService::class)->pinAttributesFor('4321'),
         ]);
+        $manager->markEmailAsVerified();
         $store = Store::query()->where('tenant_id', $tenantId)->firstOrFail();
         $manager->stores()->attach($store->id, ['tenant_id' => $tenantId]);
         $token = $this->mobileToken($owner);

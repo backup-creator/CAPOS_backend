@@ -1,5 +1,8 @@
 <?php
 
+use App\Models\User;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('registration screen can be rendered', function () {
@@ -39,6 +42,8 @@ test('public plan and registration data use the configured store archetypes', fu
 });
 
 test('new users can register', function () {
+    Notification::fake();
+
     $response = $this->post('/register', [
         'organization_name' => 'Test Store',
         'store_name' => 'Test Store',
@@ -55,4 +60,8 @@ test('new users can register', function () {
     $response->assertRedirect(route('dashboard', absolute: false));
     $this->assertDatabaseHas('tenants', ['name' => 'Test Store', 'status' => 'active']);
     $this->assertDatabaseHas('subscriptions', ['status' => 'trialing']);
+
+    $user = User::withoutGlobalScopes()->where('email', 'test@example.com')->firstOrFail();
+    expect($user->hasVerifiedEmail())->toBeFalse();
+    Notification::assertSentTo($user, VerifyEmail::class);
 });

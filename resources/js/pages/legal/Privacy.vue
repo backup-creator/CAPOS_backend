@@ -37,7 +37,7 @@ import { Head, Link } from '@inertiajs/vue3';
                 </div>
                 <div>
                     <h2 class="text-xl font-semibold">Cookies and service providers</h2>
-                    <p class="mt-2">Essential session and security storage is used to operate the application. Hosting, email, and infrastructure providers may process information on the operator's behalf subject to the applicable deployment arrangements. Optional analytics are not required to use core POS functionality.</p>
+                    <p class="mt-2">Essential session, security, and preference storage is used to operate the application. CA-POS does not currently use analytics or advertising tracking. The application records your essential-storage choice and policy version. Hosting, email, and infrastructure providers may process information on the operator's behalf subject to the applicable deployment arrangements.</p>
                 </div>
                 <div>
                     <h2 class="text-xl font-semibold">Contact and self-service</h2>

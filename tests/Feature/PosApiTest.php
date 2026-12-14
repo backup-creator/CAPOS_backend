@@ -681,6 +681,7 @@ class PosApiTest extends TestCase
             'role' => 'tenant_admin',
             'is_active' => true,
         ]);
+        $owner->markEmailAsVerified();
         $product = Product::create([
             'name' => 'Case Product',
             'cost_price' => 1,
@@ -724,6 +725,7 @@ class PosApiTest extends TestCase
             'role' => 'tenant_user',
             'is_active' => true,
         ]);
+        $cashier->markEmailAsVerified();
         $store = Store::query()->where('tenant_id', $cashier->tenant_id)->orderBy('id')->firstOrFail();
         $cashier->stores()->attach($store->id, ['tenant_id' => $cashier->tenant_id]);
 

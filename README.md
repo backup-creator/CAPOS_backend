@@ -18,6 +18,24 @@ CA-POS is a Philippine MSME point-of-sale and subscription SaaS application. It 
 
 The application timezone is `Asia/Manila`. Keep `APP_DEBUG=false` and use HTTPS in production.
 
+## Email delivery
+
+Sign-up verification and password-reset links use Laravel mail notifications. For Hostinger Email, create a mailbox and configure the production `.env` with its address and password:
+
+```dotenv
+MAIL_MAILER=smtp
+MAIL_HOST=smtp.hostinger.com
+MAIL_PORT=465
+MAIL_SCHEME=smtps
+MAIL_USERNAME=your-mailbox@candera.site
+MAIL_PASSWORD=your-mailbox-password
+MAIL_EHLO_DOMAIN=candera.site
+MAIL_FROM_ADDRESS=your-mailbox@candera.site
+MAIL_FROM_NAME="${APP_NAME}"
+```
+
+Use the mailbox credentials from Hostinger and keep them out of source control. After changing production mail settings, run `php artisan optimize:clear` so Laravel reloads the environment configuration. `.env.example` keeps the `log` mailer for local development.
+
 ## Local development
 
 From this directory:

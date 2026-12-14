@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import MarketingLayout from '@/layouts/MarketingLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { Coffee, Eye, EyeOff, LoaderCircle, Pill, Scale, Scissors, Store, Utensils } from 'lucide-vue-next';
+import { Coffee, Eye, EyeOff, LoaderCircle, Pill, Scale, Scissors, Sparkles, Store, Utensils } from 'lucide-vue-next';
 import { computed, ref, watch, type Component } from 'vue';
 
 type Plan = {
@@ -70,6 +70,44 @@ function presetAvailable(mode: string) {
 
 function choosePreset(mode: string) {
     if (presetAvailable(mode)) form.store_mode = mode;
+}
+
+function secureRandomIndex(max: number): number {
+    const range = 0x1_0000_0000;
+    const limit = range - (range % max);
+    const randomValues = new Uint32Array(1);
+    let value: number;
+
+    do {
+        crypto.getRandomValues(randomValues);
+        const randomValue = randomValues[0];
+        if (randomValue === undefined) throw new Error('Unable to generate a secure password.');
+        value = randomValue;
+    } while (value >= limit);
+
+    return value % max;
+}
+
+function suggestStrongPassword() {
+    const characterSets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%&*+-=?'];
+    const characters = characterSets.map((set) => set.charAt(secureRandomIndex(set.length)));
+    const allCharacters = characterSets.join('');
+
+    while (characters.length < 20) {
+        characters.push(allCharacters.charAt(secureRandomIndex(allCharacters.length)));
+    }
+
+    for (let index = characters.length - 1; index > 0; index--) {
+        const swapIndex = secureRandomIndex(index + 1);
+        [characters[index], characters[swapIndex]] = [characters[swapIndex]!, characters[index]!];
+    }
+
+    const password = characters.join('');
+    form.password = password;
+    form.password_confirmation = password;
+    form.clearErrors('password', 'password_confirmation');
+    showPassword.value = true;
+    showPasswordConfirmation.value = true;
 }
 
 watch(
@@ -242,7 +280,20 @@ function submit() {
 
                             <div class="grid gap-5 sm:grid-cols-2">
                                 <div class="grid gap-2">
-                                    <Label for="password" class="font-semibold text-[#36513f]">Password</Label>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <Label for="password" class="font-semibold text-[#36513f]">Password</Label>
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 text-xs font-semibold text-[#236246] underline-offset-4 transition hover:text-[#153c2c] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                                            @click="suggestStrongPassword"
+                                        >
+                                            <Sparkles class="size-3.5" aria-hidden="true" />
+                                            Suggest strong password
+                                        </button>
+                                    </div>
+                                    <p class="text-xs leading-5 text-[#657365]">
+                                        Generates a unique 20-character password with uppercase, lowercase, numbers, and symbols.
+                                    </p>
                                     <div class="relative">
                                         <Input
                                             id="password"

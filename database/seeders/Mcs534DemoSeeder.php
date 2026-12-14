@@ -32,7 +32,7 @@ class Mcs534DemoSeeder extends Seeder
 
         $password = Hash::make((string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'));
 
-        User::withoutGlobalScopes()->updateOrCreate(
+        $platformAdmin = User::withoutGlobalScopes()->updateOrCreate(
             ['email' => 'platform.admin@capos.example.test'],
             [
                 'tenant_id' => null,
@@ -42,6 +42,7 @@ class Mcs534DemoSeeder extends Seeder
                 'is_active' => true,
             ],
         );
+        $platformAdmin->markEmailAsVerified();
 
         foreach ($this->tenants() as $definition) {
             DB::transaction(function () use ($definition, $password): void {
@@ -68,6 +69,7 @@ class Mcs534DemoSeeder extends Seeder
                             'is_active' => true,
                         ],
                     );
+                    $admin->markEmailAsVerified();
                     $staff = User::updateOrCreate(
                         ['email' => $definition['staff_email']],
                         [
@@ -78,6 +80,7 @@ class Mcs534DemoSeeder extends Seeder
                             'is_active' => true,
                         ],
                     );
+                    $staff->markEmailAsVerified();
 
                     $stores = [];
                     foreach ($definition['stores'] as $index => $storeName) {

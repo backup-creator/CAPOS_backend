@@ -8,7 +8,9 @@ use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
 use App\Models\TenantSubscription;
 use App\Models\User;
+use App\Support\TenantContext;
 use Database\Seeders\Mcs534DemoSeeder;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -100,13 +102,41 @@ it('seeds synthetic demo tenants idempotently with configured plans and starter 
     $premium = Tenant::query()->where('slug', 'mcs534-western-visayas-mart-premium')->firstOrFail();
     $starterSubscription = TenantSubscription::query()->where('tenant_id', $starter->id)->firstOrFail();
 
+    $seededUsers = User::withoutGlobalScopes()->whereIn('email', [
+        'platform.admin@capos.example.test',
+        'starter.admin@capos.example.test',
+        'starter.staff@capos.example.test',
+        'standard.admin@capos.example.test',
+        'standard.staff@capos.example.test',
+        'premium.admin@capos.example.test',
+        'premium.staff@capos.example.test',
+    ])->get();
+
     expect($countsAfterFirstRun)
         ->toBe(['tenants' => 3, 'users' => 7])
-        ->and(Tenant::query()->whereIn('slug', [
-            'mcs534-kape-iloilo-starter',
-            'mcs534-batchoy-house-standard',
-            'mcs534-western-visayas-mart-premium',
-        ])->count())
+        ->and($seededUsers)->toHaveCount(7);
+    foreach ($seededUsers as $user) {
+        expect($user->hasVerifiedEmail())->toBeTrue();
+    }
+
+    $platformAdmin = $seededUsers->firstWhere('email', 'platform.admin@capos.example.test');
+    app(TenantContext::class)->set(null);
+    expect(Hash::check(
+        (string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'),
+        $platformAdmin->password,
+    ))->toBeTrue();
+
+    $this->post('/login', [
+        'email' => $platformAdmin->email,
+        'password' => (string) env('DEMO_SEED_PASSWORD', 'CaposDemo!2026'),
+    ])->assertRedirect('/admin/dashboard');
+    $this->get('/admin/dashboard')->assertOk();
+
+    expect(Tenant::query()->whereIn('slug', [
+        'mcs534-kape-iloilo-starter',
+        'mcs534-batchoy-house-standard',
+        'mcs534-western-visayas-mart-premium',
+    ])->count())
         ->toBe(3)
         ->and(User::withoutGlobalScopes()->whereIn('email', [
             'platform.admin@capos.example.test',
