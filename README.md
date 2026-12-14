@@ -11,7 +11,7 @@ CA-POS is a Philippine MSME point-of-sale and subscription SaaS application. It 
 
 ## Requirements
 
-- PHP 8.2+ and Composer
+- PHP 8.2+ for the application runtime; PHP 8.3+ for local development with Composer dev dependencies such as Pint
 - Node.js 22+ and npm
 - SQLite for a local install, or MySQL 8.0+ for a deployment
 - PHP extensions used by the app: `bcmath`, `gd`, `intl`, `mbstring`, `pdo_sqlite` or `pdo_mysql` / `pdo_pgsql`, `sodium`, and `zip`

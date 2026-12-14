@@ -8,9 +8,10 @@ database recovery in detail.
 
 ## 1. Local development
 
-Requirements include PHP 8.2+, Composer, Node.js/npm, the required PHP
-extensions, and SQLite or a reachable MySQL/PostgreSQL database. The sample
-local environment uses SQLite.
+Requirements include PHP 8.3+ for local development with Composer dev
+dependencies, Composer, Node.js/npm, the required PHP extensions, and SQLite
+or a reachable MySQL/PostgreSQL database. The application runtime remains
+compatible with PHP 8.2+. The sample local environment uses SQLite.
 
 From the repository root:
 
