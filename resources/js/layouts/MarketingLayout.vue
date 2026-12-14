@@ -27,6 +27,14 @@ function closeMobileMenu(restoreFocus = false): void {
 
 <template>
     <div class="min-h-screen bg-[#f7f2e8] text-[#1c3025]">
+        <div
+            v-if="!isAuthenticated"
+            role="status"
+            class="border-b border-amber-300 bg-amber-100 px-4 py-2 text-center text-xs leading-relaxed text-amber-900 sm:text-sm"
+        >
+            Notice: Candera POS is not yet officially launched. This is a preview/demo site only — accounts and data entered here may be reset
+            anytime.
+        </div>
         <header
             class="sticky top-0 z-50 border-b border-[#e4dac6]/90 bg-[#fffdf7]/95 shadow-sm shadow-[#153c2c]/5 backdrop-blur"
             @keydown.esc="mobileMenuOpen && closeMobileMenu(true)"
@@ -39,15 +47,42 @@ function closeMobileMenu(restoreFocus = false): void {
                     <span class="grid size-8 place-items-center rounded-lg bg-[#153c2c] text-[#f9c869]">
                         <Store class="size-4" aria-hidden="true" />
                     </span>
-                    <span>CA-POS<span class="ml-2 hidden text-[10px] font-bold uppercase tracking-[0.16em] text-[#758174] sm:inline">Tindahan operations</span></span>
+                    <span
+                        >CA-POS<span class="ml-2 hidden text-[10px] font-bold uppercase tracking-[0.16em] text-[#758174] sm:inline"
+                            >Tindahan operations</span
+                        ></span
+                    >
                 </Link>
 
-                <nav class="hidden flex-1 items-center justify-center gap-5 text-sm font-semibold text-[#526354] lg:flex" aria-label="Main navigation">
-                    <a href="/#features" class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]">Features</a>
-                    <a href="/#how-it-works" class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]">How it works</a>
-                    <a href="/#plans" class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]">Cloud pricing</a>
-                    <a href="/#standalone" class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]">Standalone</a>
-                    <a href="/#faq" class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]">FAQ</a>
+                <nav
+                    class="hidden flex-1 items-center justify-center gap-5 text-sm font-semibold text-[#526354] lg:flex"
+                    aria-label="Main navigation"
+                >
+                    <a
+                        href="/#features"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >Features</a
+                    >
+                    <a
+                        href="/#how-it-works"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >How it works</a
+                    >
+                    <a
+                        href="/#plans"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >Cloud pricing</a
+                    >
+                    <a
+                        href="/#standalone"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >Standalone</a
+                    >
+                    <a
+                        href="/#faq"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >FAQ</a
+                    >
                 </nav>
 
                 <div class="hidden shrink-0 items-center gap-3 lg:flex">
@@ -110,16 +145,32 @@ function closeMobileMenu(restoreFocus = false): void {
                     >
                         Features
                     </a>
-                    <a href="/#how-it-works" class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]" @click="closeMobileMenu()">
+                    <a
+                        href="/#how-it-works"
+                        class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
+                        @click="closeMobileMenu()"
+                    >
                         How it works
                     </a>
-                    <a href="/#plans" class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]" @click="closeMobileMenu()">
+                    <a
+                        href="/#plans"
+                        class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
+                        @click="closeMobileMenu()"
+                    >
                         Cloud pricing
                     </a>
-                    <a href="/#standalone" class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]" @click="closeMobileMenu()">
+                    <a
+                        href="/#standalone"
+                        class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
+                        @click="closeMobileMenu()"
+                    >
                         Standalone
                     </a>
-                    <a href="/#faq" class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]" @click="closeMobileMenu()">
+                    <a
+                        href="/#faq"
+                        class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
+                        @click="closeMobileMenu()"
+                    >
                         FAQ
                     </a>
                     <Link
@@ -145,7 +196,10 @@ function closeMobileMenu(restoreFocus = false): void {
         <footer class="border-t border-[#e4dac6] bg-[#fffdf7]">
             <div class="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-7 text-sm text-[#657365] sm:flex-row sm:items-center sm:justify-between">
                 <span>© {{ new Date().getFullYear() }} CA-POS · Made for Philippine stores, built for real shifts.</span>
-                <div class="flex gap-5 font-semibold"><Link href="/legal/terms" class="hover:text-[#153c2c]">Terms</Link><Link href="/legal/privacy" class="hover:text-[#153c2c]">Privacy</Link></div>
+                <div class="flex gap-5 font-semibold">
+                    <Link href="/legal/terms" class="hover:text-[#153c2c]">Terms</Link
+                    ><Link href="/legal/privacy" class="hover:text-[#153c2c]">Privacy</Link>
+                </div>
             </div>
         </footer>
     </div>
