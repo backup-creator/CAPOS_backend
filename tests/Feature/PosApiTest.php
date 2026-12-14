@@ -101,8 +101,13 @@ class PosApiTest extends TestCase
             ->assertJsonMissingPath('matches.0.user.pos_pin_hash')
             ->assertJsonMissingPath('matches.0.user.pos_pin_salt');
         $salt = $cashier->fresh()->pos_pin_salt;
-        $this->assertSame(hash('sha256', $salt.':7654'), $verified->json('matches.0.offline_verifier.hash'));
-        $this->assertStringNotContainsString('7654', $verified->getContent());
+        $this->assertSame([
+            'user' => $cashier->only(['id', 'name', 'role']),
+            'offline_verifier' => [
+                'salt' => $salt,
+                'hash' => hash('sha256', $salt.':7654'),
+            ],
+        ], $verified->json('matches.0'));
 
         $this->withToken($token)->postJson('/api/pos/pin/verify', ['pin' => '0000'])->assertUnprocessable();
     }
