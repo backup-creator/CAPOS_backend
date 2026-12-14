@@ -52,7 +52,7 @@ return new class extends Migration
         }
 
         foreach ($tables as $tableName) {
-            Schema::table($tableName, function (Blueprint $table) use ($tableName) {
+            Schema::table($tableName, function (Blueprint $table) {
                 $table->foreignId('tenant_id')->nullable()->constrained('tenants')->restrictOnDelete();
                 $table->index(['tenant_id', 'created_at']);
             });

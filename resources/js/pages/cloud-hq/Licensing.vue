@@ -18,7 +18,6 @@ const requestForm = useForm({
 });
 const keyForm = useForm({ key_id: '', public_key_base64: '', status: 'ACTIVE' as 'ACTIVE' | 'VERIFY_ONLY' | 'RETIRED' });
 const tokenForm = useForm({ signed_token: '' });
-const selectedRequest = ref<SigningRequest | null>(null);
 const command = ref('');
 const verificationError = ref('');
 
