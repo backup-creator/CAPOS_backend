@@ -68,7 +68,8 @@ class PosTerminalController extends Controller
             'loyaltyProgram' => $loyaltyProgram,
             'customers' => $loyaltyProgram
                 ? Customer::query()->orderBy('name')->limit(1000)->get([
-                    'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits', 'privacy_consent_at',
+                    'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance',
+                    'lifetime_points', 'total_visits', 'privacy_consent_at',
                 ])
                 : [],
             'staff' => User::query()

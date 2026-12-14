@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Banknote, ReceiptText, TrendingUp, WalletCards } from 'lucide-vue-next';
 
 type Metric = { gross_sales: number; net_profit?: number; cash_sales: number; ewallet_sales: number; transaction_count: number };
 type Shift = { cashier: { name: string }; opened_at: string; opening_cash: number } | null;
@@ -36,7 +37,7 @@ function branchHref(path: string): string {
         <main class="mx-auto w-full max-w-[1600px] space-y-7 p-4 md:p-7 xl:p-8">
             <header class="flex flex-col gap-5 border-b border-border/70 pb-6 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                    <p class="text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">Store workspace</p>
+                    <p class="text-sm font-semibold uppercase tracking-[0.12em] text-primary">Store workspace</p>
                     <h1 class="mt-2 text-3xl font-semibold tracking-tight">Today's overview</h1>
                     <p class="mt-1 text-sm text-muted-foreground">Sales and operations for today.</p>
                 </div>
@@ -50,17 +51,35 @@ function branchHref(path: string): string {
             </header>
 
             <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <article v-for="card in [
-                    { label: 'Sales today', value: peso(metrics.gross_sales) },
-                    { label: 'Cash / E-wallet', value: `${peso(metrics.cash_sales)} / ${peso(metrics.ewallet_sales)}` },
-                    { label: 'Transactions', value: metrics.transaction_count },
-                ]" :key="card.label" class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
-                    <p class="text-sm font-medium text-muted-foreground">{{ card.label }}</p>
-                    <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums">{{ card.value }}</p>
+                <article
+                    v-for="card in [
+                        { label: 'Sales today', value: peso(metrics.gross_sales), icon: Banknote },
+                        { label: 'Cash / E-wallet', value: `${peso(metrics.cash_sales)} / ${peso(metrics.ewallet_sales)}`, icon: WalletCards },
+                        { label: 'Transactions', value: metrics.transaction_count, icon: ReceiptText },
+                    ]"
+                    :key="card.label"
+                    class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
+                >
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <p class="text-sm font-medium text-muted-foreground">{{ card.label }}</p>
+                            <p class="mt-3 text-2xl font-semibold tabular-nums tracking-tight">{{ card.value }}</p>
+                        </div>
+                        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <component :is="card.icon" class="size-5" aria-hidden="true" />
+                        </span>
+                    </div>
                 </article>
                 <article v-if="canViewProfit" class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
-                    <p class="text-sm font-medium text-muted-foreground">Net profit</p>
-                    <p class="mt-3 text-2xl font-semibold tracking-tight tabular-nums">{{ peso(metrics.net_profit || 0) }}</p>
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <p class="text-sm font-medium text-muted-foreground">Net profit</p>
+                            <p class="mt-3 text-2xl font-semibold tabular-nums tracking-tight">{{ peso(metrics.net_profit || 0) }}</p>
+                        </div>
+                        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <TrendingUp class="size-5" aria-hidden="true" />
+                        </span>
+                    </div>
                 </article>
                 <article v-else-if="reportsLevel !== 'full'" class="rounded-2xl border border-border/70 bg-card p-5 shadow-sm">
                     <p class="text-sm font-medium text-muted-foreground">Advanced reports</p>

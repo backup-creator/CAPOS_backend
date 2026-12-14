@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CloudHqWebController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DownloadReleaseController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\LegacyPosDecommissionController;
 use App\Http\Controllers\LicensePortalController;
@@ -36,6 +37,11 @@ Route::get('/health', HealthController::class)
     ])
     ->name('health');
 Route::get('/', [MarketingController::class, 'home'])->name('home');
+Route::get('/downloads', [DownloadReleaseController::class, 'index'])->name('downloads.index');
+Route::get('/downloads/{downloadRelease}/{format}', [DownloadReleaseController::class, 'download'])
+    ->where('format', 'apk|zip')
+    ->middleware('throttle:30,1')
+    ->name('downloads.file');
 Route::get('/terms', [MarketingController::class, 'terms'])->name('terms');
 Route::get('/privacy', [MarketingController::class, 'privacy'])->name('privacy');
 Route::get('/legal/terms', [MarketingController::class, 'terms'])->name('legal.terms');

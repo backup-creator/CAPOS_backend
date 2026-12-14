@@ -43,7 +43,7 @@ class MarketingController extends Controller
     public function sitemap(): HttpResponse
     {
         $baseUrl = rtrim(config('app.url'), '/');
-        $urls = ['/', '/legal/terms', '/legal/privacy'];
+        $urls = ['/', '/downloads', '/legal/terms', '/legal/privacy'];
         $items = collect($urls)->map(fn (string $path): string => '<url><loc>'.e($baseUrl.$path).'</loc></url>')->implode('');
 
         return response(

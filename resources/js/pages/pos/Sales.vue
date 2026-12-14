@@ -11,7 +11,9 @@ type Sale = {
     status: string; sold_at: string; cashier: { name: string };
     receipt_loyalty?: {
         customer: { name: string; phone: string };
+        program_type?: 'stamps' | 'points';
         stamps_balance: number; stamps_earned: number; stamps_redeemed: number; stamps_required: number | null;
+        points_balance?: number; points_earned?: number; points_redeemed?: number;
     } | null;
     items: Array<{
         id: number; product_name: string; variant_name: string | null; unit_name: string | null;

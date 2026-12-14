@@ -42,7 +42,7 @@ class MobilePosController extends Controller
             }))
             ->orderBy('name')
             ->limit(50)
-            ->get(['id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits']);
+            ->get(['id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance', 'lifetime_points', 'total_visits']);
 
         return response()->json(['customers' => $customers]);
     }

@@ -7,6 +7,7 @@ use App\Models\LoyaltyTransaction;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Shift;
+use App\Models\StoreSetting;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\StoreArchetypes;
@@ -159,7 +160,8 @@ test('tenant admins can create consented members and the server records consent'
     ])->assertCreated()
         ->assertJsonPath('customer.name', 'Mara Coffee')
         ->assertJsonPath('customer.phone', '09172223334')
-        ->assertJsonPath('customer.stamps_balance', 0);
+        ->assertJsonPath('customer.stamps_balance', 0)
+        ->assertJsonPath('customer.points_balance', 0);
 
     $this->assertDatabaseHas('customers', [
         'tenant_id' => $tenant->id,
@@ -215,6 +217,106 @@ test('sales award one stamp per qualifying whole unit and no stamps for other ca
         'type' => 'earn',
         'stamps_delta' => 3,
     ]);
+});
+
+test('points loyalty earns from spend, redeems as cash, and reverses correctly for retail stores', function () {
+    $tenant = loyaltyTenant('standard-demo');
+    $tenant->update(['store_mode' => 'retail']);
+    app(TenantContext::class)->set($tenant->id);
+    StoreSetting::query()->firstOrFail()->update(['store_mode' => 'retail']);
+
+    $admin = loyaltyAdmin($tenant);
+    $this->actingAs($admin)->post('/loyalty', [
+        'is_enabled' => true,
+        'program_name' => 'Retail Points',
+        'program_type' => 'points',
+        'stamps_required' => 10,
+        'reward_type' => 'fixed_discount',
+        'reward_value' => 120,
+        'spend_per_point' => 100,
+        'point_value_php' => 1,
+        'qualifying_category_ids' => null,
+    ])->assertSessionHasNoErrors();
+
+    $program = LoyaltyProgram::query()->firstOrFail();
+    expect($program->program_type)->toBe('points')
+        ->and((float) $program->spend_per_point)->toBe(100.0)
+        ->and((float) $program->point_value_php)->toBe(1.0);
+
+    $category = Category::create(['name' => 'Retail Goods', 'slug' => 'retail-goods', 'is_active' => true]);
+    $product = loyaltyProduct('Retail Product', 100, $category->id);
+    $member = Customer::factory()->create([
+        'phone' => '09176667778',
+        'stamps_balance' => 3,
+        'points_balance' => 1,
+        'lifetime_points' => 4,
+    ]);
+    $shift = loyaltyShift($admin);
+    loyaltyLogin($this, $admin, $tenant->id);
+
+    $sale = loyaltySalePayload($product, $shift, $member, 2, [
+        'discount_amount' => 1,
+        'loyalty_discount_php' => 1,
+        'loyalty_redeem' => true,
+    ]);
+    $sale['loyalty_points_redeemed'] = 1;
+    $this->postJson('/api/sync/push', ['sales' => [$sale]])
+        ->assertOk()
+        ->assertJsonPath('errors.sales', []);
+
+    $savedSale = Sale::query()->where('uuid', $sale['uuid'])->firstOrFail();
+    expect($member->fresh()->points_balance)->toBe(1)
+        ->and($member->fresh()->lifetime_points)->toBe(5)
+        ->and($member->fresh()->stamps_balance)->toBe(3)
+        ->and($savedSale->loyalty_program_type)->toBe('points')
+        ->and($savedSale->loyalty_points_earned)->toBe(1)
+        ->and($savedSale->loyalty_points_redeemed)->toBe(1)
+        ->and((float) $savedSale->loyalty_discount_php)->toBe(1.0);
+
+    $this->actingAs($admin)->postJson('/pos/terminal/sales/'.$sale['uuid'].'/void', [
+        'manager_pin' => '123456',
+        'void_reason' => 'Points redemption test',
+    ])->assertOk();
+
+    expect($member->fresh()->points_balance)->toBe(1)
+        ->and($member->fresh()->lifetime_points)->toBe(4)
+        ->and($member->fresh()->stamps_balance)->toBe(3);
+    $this->assertDatabaseHas('loyalty_transactions', [
+        'sale_id' => $savedSale->id,
+        'type' => 'void_reversal',
+        'stamps_delta' => 0,
+        'points_delta' => 0,
+    ]);
+});
+
+test('points redemption cannot exceed member balance or cash value', function () {
+    $tenant = loyaltyTenant('standard-demo');
+    app(TenantContext::class)->set($tenant->id);
+    $admin = loyaltyAdmin($tenant);
+    LoyaltyProgram::query()->firstOrFail()->update([
+        'program_type' => 'points',
+        'spend_per_point' => 100,
+        'point_value_php' => 1,
+        'qualifying_category_ids' => null,
+    ]);
+    $category = Category::create(['name' => 'Points Goods', 'slug' => 'points-goods', 'is_active' => true]);
+    $product = loyaltyProduct('Points Product', 100, $category->id);
+    $member = Customer::factory()->create(['phone' => '09177778889', 'points_balance' => 1]);
+    $shift = loyaltyShift($admin);
+    loyaltyLogin($this, $admin, $tenant->id);
+
+    $sale = loyaltySalePayload($product, $shift, $member, 1, [
+        'discount_amount' => 2,
+        'loyalty_discount_php' => 2,
+        'loyalty_redeem' => true,
+    ]);
+    $sale['loyalty_points_redeemed'] = 2;
+    $this->postJson('/api/sync/push', ['sales' => [$sale]])
+        ->assertOk()
+        ->assertJsonCount(1, 'errors.sales');
+
+    $this->assertDatabaseMissing('sales', ['uuid' => $sale['uuid']]);
+    expect($member->fresh()->points_balance)->toBe(1);
 });
 
 test('fixed discount rewards use the configured value and consume the required stamps', function () {

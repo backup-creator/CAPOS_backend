@@ -32,15 +32,13 @@ class LoyaltyService
         return LoyaltyProgram::query()->where('is_enabled', true)->first();
     }
 
-    /**
-     * @param  array<string, mixed>  $payload
-     * @return array{customer_id: int, phone: string, stamps_balance: int, lifetime_stamps: int, total_visits: int, stamps_earned: int, stamps_redeemed: int, stamps_required: int}|null
-     */
+    /** @param  array<string, mixed>  $payload */
     public function applyToSale(Sale $sale, array $payload, User $user, EntitlementService $entitlements): ?array
     {
         $hasLoyaltyData = isset($payload['customer_id'])
             || isset($payload['customer_snapshot'])
             || ! empty($payload['loyalty_redeem'])
+            || (int) ($payload['loyalty_points_redeemed'] ?? 0) > 0
             || (float) ($payload['loyalty_discount_php'] ?? 0) > 0;
 
         if (! $hasLoyaltyData) {
@@ -62,37 +60,69 @@ class LoyaltyService
 
         $redeem = (bool) ($payload['loyalty_redeem'] ?? false);
         $discount = round((float) ($payload['loyalty_discount_php'] ?? 0), 2);
+        $pointsRedeemed = (int) ($payload['loyalty_points_redeemed'] ?? 0);
+        $programType = $program->program_type ?? 'stamps';
         $manualDiscount = round((float) $sale->discount_amount - $discount, 2);
         if ($manualDiscount < 0) {
             throw ValidationException::withMessages(['loyalty_discount_php' => ['The loyalty reward exceeds the recorded sale discount.']]);
         }
 
-        if ($redeem) {
-            if ($customer->stamps_balance < $program->stamps_required) {
-                throw ValidationException::withMessages(['loyalty_redeem' => ['This member does not have enough stamps to redeem a reward.']]);
+        if ($programType === 'points') {
+            if (! empty($payload['loyalty_reward_item_uuid'])) {
+                throw ValidationException::withMessages(['loyalty_reward_item_uuid' => ['Points redemption does not use a cart item selection.']]);
             }
+            if ($redeem) {
+                $pointValue = (float) $program->point_value_php;
+                $availableAfterManualDiscount = max(0, (float) $sale->subtotal - $manualDiscount);
+                $maxRedeemablePoints = min(
+                    (int) $customer->points_balance,
+                    $pointValue > 0 ? (int) floor(($availableAfterManualDiscount + 0.000001) / $pointValue) : 0,
+                );
+                $expectedDiscount = round($pointsRedeemed * $pointValue, 2);
+                if ($pointsRedeemed < 1 || $pointsRedeemed > $maxRedeemablePoints) {
+                    throw ValidationException::withMessages(['loyalty_points_redeemed' => ['This member does not have enough points for this sale.']]);
+                }
+                if ($expectedDiscount <= 0 || abs($expectedDiscount - $discount) > 0.01) {
+                    throw ValidationException::withMessages(['loyalty_discount_php' => ['The points discount does not match the active program.']]);
+                }
+            } elseif ($pointsRedeemed > 0 || $discount > 0) {
+                throw ValidationException::withMessages(['loyalty_redeem' => ['Select Redeem Points before applying a loyalty discount.']]);
+            }
+        } else {
+            if ($pointsRedeemed > 0) {
+                throw ValidationException::withMessages(['loyalty_points_redeemed' => ['Points cannot be redeemed by a stamp-card program.']]);
+            }
+            if ($redeem) {
+                if ($customer->stamps_balance < $program->stamps_required) {
+                    throw ValidationException::withMessages(['loyalty_redeem' => ['This member does not have enough stamps to redeem a reward.']]);
+                }
 
-            $expectedDiscount = $this->rewardDiscount($program, $sale, $payload);
-            if ($expectedDiscount <= 0 || abs($expectedDiscount - $discount) > 0.01) {
-                throw ValidationException::withMessages(['loyalty_discount_php' => ['The loyalty reward does not match the active program.']]);
+                $expectedDiscount = $this->rewardDiscount($program, $sale, $payload);
+                if ($expectedDiscount <= 0 || abs($expectedDiscount - $discount) > 0.01) {
+                    throw ValidationException::withMessages(['loyalty_discount_php' => ['The loyalty reward does not match the active program.']]);
+                }
+            } elseif ($discount > 0 || ! empty($payload['loyalty_reward_item_uuid'])) {
+                throw ValidationException::withMessages(['loyalty_redeem' => ['Select Redeem Reward before applying a loyalty discount.']]);
             }
-        } elseif ($discount > 0 || ! empty($payload['loyalty_reward_item_uuid'])) {
-            throw ValidationException::withMessages(['loyalty_redeem' => ['Select Redeem Reward before applying a loyalty discount.']]);
         }
 
-        $stampsEarned = $this->qualifyingStamps($sale);
-        $stampsRedeemed = $redeem ? $program->stamps_required : 0;
+        $stampsEarned = $programType === 'stamps' ? $this->qualifyingStamps($sale, $program) : 0;
+        $stampsRedeemed = $programType === 'stamps' && $redeem ? $program->stamps_required : 0;
+        $pointsEarned = $programType === 'points' ? $this->qualifyingPoints($sale, $program) : 0;
+        $pointsRedeemed = $programType === 'points' && $redeem ? $pointsRedeemed : 0;
         $sale->forceFill([
             'customer_id' => $customer->id,
             'loyalty_discount_php' => $discount,
+            'loyalty_program_type' => $programType,
         ])->save();
 
-        if ($redeem) {
+        if ($stampsRedeemed > 0) {
             LoyaltyTransaction::create([
                 'customer_id' => $customer->id,
                 'sale_id' => $sale->id,
                 'type' => 'redeem',
                 'stamps_delta' => -$stampsRedeemed,
+                'points_delta' => 0,
                 'notes' => $program->reward_type === 'free_item' ? 'Free qualifying item reward' : 'Fixed discount reward',
             ]);
             $customer->decrement('stamps_balance', $stampsRedeemed);
@@ -104,10 +134,36 @@ class LoyaltyService
                 'sale_id' => $sale->id,
                 'type' => 'earn',
                 'stamps_delta' => $stampsEarned,
+                'points_delta' => 0,
                 'notes' => 'Stamps earned from qualifying items',
             ]);
             $customer->increment('stamps_balance', $stampsEarned);
             $customer->increment('lifetime_stamps', $stampsEarned);
+        }
+
+        if ($pointsRedeemed > 0) {
+            LoyaltyTransaction::create([
+                'customer_id' => $customer->id,
+                'sale_id' => $sale->id,
+                'type' => 'redeem',
+                'stamps_delta' => 0,
+                'points_delta' => -$pointsRedeemed,
+                'notes' => 'Points redeemed as a peso discount',
+            ]);
+            $customer->decrement('points_balance', $pointsRedeemed);
+        }
+
+        if ($pointsEarned > 0) {
+            LoyaltyTransaction::create([
+                'customer_id' => $customer->id,
+                'sale_id' => $sale->id,
+                'type' => 'earn',
+                'stamps_delta' => 0,
+                'points_delta' => $pointsEarned,
+                'notes' => 'Points earned from qualifying spend',
+            ]);
+            $customer->increment('points_balance', $pointsEarned);
+            $customer->increment('lifetime_points', $pointsEarned);
         }
 
         $customer->increment('total_visits');
@@ -116,18 +172,26 @@ class LoyaltyService
             'loyalty_balance_after' => $customer->stamps_balance,
             'loyalty_stamps_earned' => $stampsEarned,
             'loyalty_stamps_redeemed' => $stampsRedeemed,
-            'loyalty_stamps_required' => $program->stamps_required,
+            'loyalty_stamps_required' => $programType === 'stamps' ? $program->stamps_required : null,
+            'loyalty_points_earned' => $pointsEarned,
+            'loyalty_points_redeemed' => $pointsRedeemed,
+            'loyalty_points_balance_after' => $customer->points_balance,
         ])->save();
 
         return [
             'customer_id' => $customer->id,
             'phone' => $customer->phone,
+            'program_type' => $programType,
             'stamps_balance' => $customer->stamps_balance,
             'lifetime_stamps' => $customer->lifetime_stamps,
+            'points_balance' => $customer->points_balance,
+            'lifetime_points' => $customer->lifetime_points,
             'total_visits' => $customer->total_visits,
             'stamps_earned' => $stampsEarned,
             'stamps_redeemed' => $stampsRedeemed,
-            'stamps_required' => $program->stamps_required,
+            'stamps_required' => $programType === 'stamps' ? $program->stamps_required : null,
+            'points_earned' => $pointsEarned,
+            'points_redeemed' => $pointsRedeemed,
         ];
     }
 
@@ -190,9 +254,8 @@ class LoyaltyService
         return round($unitPrice, 2);
     }
 
-    private function qualifyingStamps(Sale $sale): int
+    private function qualifyingStamps(Sale $sale, LoyaltyProgram $program): int
     {
-        $program = LoyaltyProgram::query()->firstOrFail();
         $categoryIds = $program->qualifying_category_ids;
         $products = Product::query()
             ->whereIn('id', $sale->items->pluck('product_id'))
@@ -207,5 +270,31 @@ class LoyaltyService
 
             return (int) floor((float) $item->quantity);
         });
+    }
+
+    private function qualifyingPoints(Sale $sale, LoyaltyProgram $program): int
+    {
+        $spendPerPoint = (float) $program->spend_per_point;
+        if ($spendPerPoint <= 0 || (float) $sale->subtotal <= 0) {
+            return 0;
+        }
+
+        $categoryIds = $program->qualifying_category_ids;
+        $products = Product::query()
+            ->whereIn('id', $sale->items->pluck('product_id'))
+            ->get(['id', 'category_id'])
+            ->keyBy('id');
+        $qualifyingSubtotal = (float) $sale->items->sum(function ($item) use ($categoryIds, $products): float {
+            $product = $products->get($item->product_id);
+            if (! $product || ($categoryIds !== null && ! in_array($product->category_id, $categoryIds, true))) {
+                return 0;
+            }
+
+            return (float) $item->line_total;
+        });
+        $discountShare = (float) $sale->discount_amount * ($qualifyingSubtotal / (float) $sale->subtotal);
+        $qualifyingNetSpend = max(0, $qualifyingSubtotal - $discountShare);
+
+        return (int) floor(($qualifyingNetSpend + 0.000001) / $spendPerPoint);
     }
 }

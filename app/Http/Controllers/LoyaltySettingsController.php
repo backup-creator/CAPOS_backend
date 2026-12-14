@@ -46,9 +46,12 @@ class LoyaltySettingsController extends Controller
         $data = $request->validate([
             'is_enabled' => ['required', 'boolean'],
             'program_name' => ['required', 'string', 'max:255'],
+            'program_type' => ['sometimes', 'required', Rule::in(['stamps', 'points'])],
             'stamps_required' => ['required', 'integer', 'min:1', 'max:1000'],
             'reward_type' => ['required', Rule::in(['fixed_discount', 'free_item'])],
             'reward_value' => ['required', 'numeric', 'gt:0', 'max:99999999.99'],
+            'spend_per_point' => ['sometimes', 'required', 'numeric', 'gt:0', 'max:99999999.99'],
+            'point_value_php' => ['sometimes', 'required', 'numeric', 'gt:0', 'max:99999999.99'],
             'qualifying_category_ids' => ['nullable', 'array'],
             'qualifying_category_ids.*' => [
                 'integer',
@@ -104,6 +107,8 @@ class LoyaltySettingsController extends Controller
                 'name' => $data['name'],
                 'stamps_balance' => 0,
                 'lifetime_stamps' => 0,
+                'points_balance' => 0,
+                'lifetime_points' => 0,
                 'total_visits' => 0,
                 'privacy_consent_at' => now(),
             ],
@@ -111,7 +116,8 @@ class LoyaltySettingsController extends Controller
 
         return response()->json([
             'customer' => $customer->only([
-                'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits', 'privacy_consent_at',
+                'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance', 'lifetime_points',
+                'total_visits', 'privacy_consent_at',
             ]),
         ], $customer->wasRecentlyCreated ? 201 : 200);
     }

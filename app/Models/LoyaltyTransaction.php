@@ -13,11 +13,11 @@ class LoyaltyTransaction extends Model
     /** @use HasFactory<LoyaltyTransactionFactory> */
     use BelongsToTenant, HasFactory;
 
-    protected $fillable = ['customer_id', 'sale_id', 'type', 'stamps_delta', 'notes'];
+    protected $fillable = ['customer_id', 'sale_id', 'type', 'stamps_delta', 'points_delta', 'notes'];
 
     protected function casts(): array
     {
-        return ['stamps_delta' => 'integer'];
+        return ['stamps_delta' => 'integer', 'points_delta' => 'integer'];
     }
 
     public function customer(): BelongsTo

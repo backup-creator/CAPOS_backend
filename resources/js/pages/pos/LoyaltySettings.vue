@@ -5,9 +5,12 @@ import { Head, Link, useForm } from '@inertiajs/vue3';
 type Program = {
     is_enabled: boolean;
     program_name: string;
+    program_type: 'stamps' | 'points';
     stamps_required: number;
     reward_type: 'fixed_discount' | 'free_item';
     reward_value: string | number;
+    spend_per_point: string | number;
+    point_value_php: string | number;
     qualifying_category_ids: number[] | null;
 } | null;
 type Category = { id: number; name: string };
@@ -17,6 +20,8 @@ type Member = {
     phone: string;
     stamps_balance: number;
     lifetime_stamps: number;
+    points_balance: number;
+    lifetime_points: number;
     total_visits: number;
     created_at: string;
 };
@@ -35,16 +40,22 @@ const paginationLabel = (label: string) => label.replace('&laquo;', '‹').repla
 const form = useForm<{
     is_enabled: boolean;
     program_name: string;
+    program_type: 'stamps' | 'points';
     stamps_required: number;
     reward_type: 'fixed_discount' | 'free_item';
     reward_value: number;
+    spend_per_point: number;
+    point_value_php: number;
     qualifying_category_ids: number[] | null;
 }>({
     is_enabled: props.enabled,
-    program_name: props.program?.program_name ?? 'Cafe Stamp Card',
+    program_name: props.program?.program_name ?? 'Loyalty Program',
+    program_type: props.program?.program_type ?? 'stamps',
     stamps_required: props.program?.stamps_required ?? 10,
     reward_type: props.program?.reward_type ?? 'fixed_discount',
     reward_value: Number(props.program?.reward_value ?? 120),
+    spend_per_point: Number(props.program?.spend_per_point ?? 100),
+    point_value_php: Number(props.program?.point_value_php ?? 1),
     qualifying_category_ids: props.program?.qualifying_category_ids ?? null,
 });
 
@@ -54,17 +65,17 @@ function chooseAllCategories(enabled: boolean) {
 </script>
 
 <template>
-    <Head title="Cafe Loyalty" />
-    <AppLayout :breadcrumbs="[{ title: 'Cafe Loyalty', href: '/loyalty' }]">
+    <Head title="Loyalty Program" />
+    <AppLayout :breadcrumbs="[{ title: 'Loyalty Program', href: '/loyalty' }]">
         <main class="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
             <header>
-                <h1 class="text-2xl font-semibold">Cafe Loyalty</h1>
-                <p class="mt-1 text-sm text-muted-foreground">Reward regulars with a simple digital stamp card. Members join voluntarily with their consent.</p>
+                <h1 class="text-2xl font-semibold">Loyalty Program</h1>
+                <p class="mt-1 text-sm text-muted-foreground">Reward customers with stamps or cash-redeemable points. Members join voluntarily with their consent.</p>
             </header>
 
             <aside v-if="!canUseLoyalty" class="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
-                <h2 class="font-semibold">Upgrade to unlock Cafe Loyalty</h2>
-                <p class="text-sm">Digital stamp cards are included with Standard and Premium. Your current plan is {{ planName }}; member records remain safely stored while the feature is unavailable.</p>
+                <h2 class="font-semibold">Upgrade to unlock the Loyalty Program</h2>
+                <p class="text-sm">Loyalty rewards are included with Standard and Premium. Your current plan is {{ planName }}; member records remain safely stored while the feature is unavailable.</p>
                 <Link href="/billing" class="inline-flex min-h-11 items-center rounded-lg bg-amber-900 px-4 text-sm font-semibold text-white">View plans</Link>
             </aside>
 
@@ -74,7 +85,7 @@ function chooseAllCategories(enabled: boolean) {
                         <input v-model="form.is_enabled" type="checkbox" class="size-5">
                         <span>
                             <span class="block font-medium">Enable loyalty at checkout</span>
-                            <span class="text-sm text-muted-foreground">Cashiers can attach members, earn stamps, and redeem rewards.</span>
+                            <span class="text-sm text-muted-foreground">Cashiers can attach members, award loyalty, and redeem rewards.</span>
                         </span>
                     </label>
 
@@ -83,28 +94,51 @@ function chooseAllCategories(enabled: boolean) {
                             <input v-model="form.program_name" required maxlength="255" class="min-h-11 rounded-lg border bg-background px-3">
                             <span v-if="form.errors.program_name" class="text-destructive">{{ form.errors.program_name }}</span>
                         </label>
-                        <label class="grid gap-1 text-sm">Stamps required
+                        <label class="grid gap-1 text-sm sm:col-span-2">Reward method
+                            <select v-model="form.program_type" class="min-h-11 rounded-lg border bg-background px-3">
+                                <option value="stamps">Stamp card</option>
+                                <option value="points">Points earned from spending</option>
+                            </select>
+                            <span class="text-xs text-muted-foreground">Choose the reward method for this business. Existing stamp balances stay intact if you switch methods.</span>
+                            <span v-if="form.errors.program_type" class="text-destructive">{{ form.errors.program_type }}</span>
+                        </label>
+                        <label v-if="form.program_type === 'stamps'" class="grid gap-1 text-sm">Stamps required
                             <input v-model.number="form.stamps_required" required type="number" min="1" max="1000" class="min-h-11 rounded-lg border bg-background px-3">
                             <span class="text-xs text-muted-foreground">One stamp is earned per whole qualifying item unit.</span>
                             <span v-if="form.errors.stamps_required" class="text-destructive">{{ form.errors.stamps_required }}</span>
                         </label>
-                        <label class="grid gap-1 text-sm">Reward type
+                        <label v-if="form.program_type === 'stamps'" class="grid gap-1 text-sm">Reward type
                             <select v-model="form.reward_type" class="min-h-11 rounded-lg border bg-background px-3">
                                 <option value="fixed_discount">Fixed peso discount</option>
                                 <option value="free_item">One free qualifying item</option>
                             </select>
                             <span class="text-xs text-muted-foreground">Free-item rewards cover one cart item up to the configured reward value.</span>
                         </label>
-                        <label class="grid gap-1 text-sm sm:col-span-2">Reward value (₱)
+                        <label v-if="form.program_type === 'stamps'" class="grid gap-1 text-sm sm:col-span-2">Reward value (₱)
                             <input v-model.number="form.reward_value" required type="number" min="0.01" step="0.01" class="min-h-11 rounded-lg border bg-background px-3">
                             <span v-if="form.errors.reward_value" class="text-destructive">{{ form.errors.reward_value }}</span>
                         </label>
+                        <template v-if="form.program_type === 'points'">
+                            <label class="grid gap-1 text-sm">Spend to earn 1 point (₱)
+                                <input v-model.number="form.spend_per_point" required type="number" min="0.01" step="0.01" class="min-h-11 rounded-lg border bg-background px-3">
+                                <span class="text-xs text-muted-foreground">Example: ₱100 spend earns 1 point.</span>
+                                <span v-if="form.errors.spend_per_point" class="text-destructive">{{ form.errors.spend_per_point }}</span>
+                            </label>
+                            <label class="grid gap-1 text-sm">Cash value of 1 point (₱)
+                                <input v-model.number="form.point_value_php" required type="number" min="0.01" step="0.01" class="min-h-11 rounded-lg border bg-background px-3">
+                                <span class="text-xs text-muted-foreground">Default: 1 point is worth ₱1 discount at checkout.</span>
+                                <span v-if="form.errors.point_value_php" class="text-destructive">{{ form.errors.point_value_php }}</span>
+                            </label>
+                        </template>
                     </div>
 
                     <section class="space-y-3 border-t pt-5">
                         <div>
                             <h2 class="font-semibold">Qualifying categories</h2>
-                            <p class="text-sm text-muted-foreground">Choose which products earn stamps. Select all categories to let every item qualify.</p>
+                            <p class="text-sm text-muted-foreground">
+                                {{ form.program_type === 'points' ? 'Only spend on selected products earns points.' : 'Choose which products earn stamps.' }}
+                                Select all categories to let every item qualify.
+                            </p>
                         </div>
                         <label class="flex min-h-11 items-center gap-3 rounded-lg border p-3">
                             <input type="checkbox" class="size-4" :checked="form.qualifying_category_ids === null" @change="chooseAllCategories(($event.target as HTMLInputElement).checked)">
@@ -139,13 +173,18 @@ function chooseAllCategories(enabled: boolean) {
                 <div v-if="members.data.length" class="overflow-x-auto">
                     <table class="w-full min-w-[560px] text-left text-sm">
                         <thead class="border-b text-xs uppercase text-muted-foreground">
-                            <tr><th class="py-2 pr-3 font-medium">Member</th><th class="py-2 pr-3 font-medium">Stamp balance</th><th class="py-2 pr-3 font-medium">Lifetime stamps</th><th class="py-2 font-medium">Visits</th></tr>
+                            <tr>
+                                <th class="py-2 pr-3 font-medium">Member</th>
+                                <th class="py-2 pr-3 font-medium">{{ form.program_type === 'points' ? 'Points balance' : 'Stamp balance' }}</th>
+                                <th class="py-2 pr-3 font-medium">{{ form.program_type === 'points' ? 'Lifetime points' : 'Lifetime stamps' }}</th>
+                                <th class="py-2 font-medium">Visits</th>
+                            </tr>
                         </thead>
                         <tbody>
                             <tr v-for="member in members.data" :key="member.id" class="border-b last:border-0">
                                 <td class="py-3 pr-3"><span class="block font-medium">{{ member.name }}</span><span class="text-xs text-muted-foreground">{{ member.phone }}</span></td>
-                                <td class="py-3 pr-3 font-semibold">{{ member.stamps_balance }}</td>
-                                <td class="py-3 pr-3">{{ member.lifetime_stamps }}</td>
+                                <td class="py-3 pr-3 font-semibold">{{ form.program_type === 'points' ? member.points_balance : member.stamps_balance }}</td>
+                                <td class="py-3 pr-3">{{ form.program_type === 'points' ? member.lifetime_points : member.lifetime_stamps }}</td>
                                 <td class="py-3">{{ member.total_visits }}</td>
                             </tr>
                         </tbody>

@@ -82,12 +82,14 @@ and manage access credentials. Give each person an individual account. Never
 share passwords or PINs, and do not send credentials in support screenshots
 or messages.
 
-### Cafe loyalty
+### Loyalty program
 
-Use **Cafe Loyalty** (`/loyalty`) to manage the server-side stamp loyalty
-program and its eligible customers. Server stamp loyalty and Android local
-points loyalty are different features; do not assume one balance or program
-updates the other.
+Use **Loyalty Program** (`/loyalty`) to choose either a stamp card or
+spend-based points for any business type. Points settings define how much
+qualifying spend earns one point and the peso discount value of each point.
+The defaults are ₱100 qualifying spend per point and ₱1 discount per point.
+The web loyalty program and Android local points ledger remain separate;
+their balances do not update each other.
 
 ## 6. Plan, billing, and account controls
 
@@ -113,6 +115,14 @@ The `/platform` and `/admin` areas are for authorized platform administrators,
 not tenant staff. They provide platform-level tenant, plan, or licensing
 operations. Do not use platform tools to work around tenant authorization or
 subscription limits.
+
+Platform administrators can manage public app releases in **App Downloads**
+under `/admin/download-releases`. Upload a signed APK and, optionally, a ZIP
+package; verify the version, release notes, and generated SHA-256 checksums.
+Keep releases as drafts until they are ready, then publish them to make them
+available at `/downloads`. Unpublish a release before replacing its version or
+files. Files are stored privately and are only served through the published
+download page.
 
 ## 8. Native POS tasks
 

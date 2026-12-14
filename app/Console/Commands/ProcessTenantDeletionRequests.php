@@ -59,6 +59,8 @@ class ProcessTenantDeletionRequests extends Command
                         'phone' => 'deleted-'.Str::uuid(),
                         'stamps_balance' => 0,
                         'lifetime_stamps' => 0,
+                        'points_balance' => 0,
+                        'lifetime_points' => 0,
                         'total_visits' => 0,
                         'updated_at' => now(),
                     ]);

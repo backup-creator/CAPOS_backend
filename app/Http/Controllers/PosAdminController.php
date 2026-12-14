@@ -494,12 +494,18 @@ class PosAdminController extends Controller
 
             $sale->setAttribute('receipt_loyalty', [
                 'customer' => ['name' => $sale->customer->name],
+                'program_type' => $sale->loyalty_program_type ?? 'stamps',
                 'stamps_balance' => $sale->loyalty_balance_after ?? $sale->customer->stamps_balance,
                 'stamps_earned' => $sale->loyalty_stamps_earned
                     ?? (int) $sale->loyaltyTransactions->where('type', 'earn')->sum('stamps_delta'),
                 'stamps_redeemed' => $sale->loyalty_stamps_redeemed
                     ?? abs((int) $sale->loyaltyTransactions->where('type', 'redeem')->sum('stamps_delta')),
                 'stamps_required' => $sale->loyalty_stamps_required ?? $loyaltyProgram?->stamps_required,
+                'points_balance' => $sale->loyalty_points_balance_after ?? $sale->customer->points_balance,
+                'points_earned' => $sale->loyalty_points_earned
+                    ?? (int) $sale->loyaltyTransactions->where('type', 'earn')->sum('points_delta'),
+                'points_redeemed' => $sale->loyalty_points_redeemed
+                    ?? abs((int) $sale->loyaltyTransactions->where('type', 'redeem')->sum('points_delta')),
             ]);
             $sale->unsetRelation('customer');
             $sale->unsetRelation('loyaltyTransactions');

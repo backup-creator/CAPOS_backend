@@ -159,11 +159,12 @@ class MobileBootstrapController extends Controller
                 ])
                 ->values(),
             'loyalty_program' => $loyaltyProgram?->only([
-                'is_enabled', 'program_name', 'stamps_required', 'reward_type', 'reward_value', 'qualifying_category_ids',
+                'is_enabled', 'program_name', 'program_type', 'stamps_required', 'reward_type', 'reward_value',
+                'spend_per_point', 'point_value_php', 'qualifying_category_ids',
             ]),
             'loyalty_customers' => $hasLoyaltyEntitlement
                 ? Customer::query()->orderBy('name')->get([
-                    'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps',
+                    'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance', 'lifetime_points',
                 ])
                 : [],
             'business_day' => $currentBusinessDay

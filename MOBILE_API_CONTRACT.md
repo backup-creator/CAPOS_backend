@@ -461,7 +461,7 @@ The six store archetypes and their entitlement module keys are:
 | `service` | Services | `["service"]` |
 | `weight_bulk` | Weight & Bulk | `["weight_bulk"]` |
 
-`loyalty` is an additional module key (`Cafe Loyalty` in the module options),
+`loyalty` is an additional module key (`Loyalty Program` in the module options),
 not a store archetype. Available module keys depend on the tenant's plan; the
 current plan's configured `limits_json.modules` takes precedence. If no module
 list is configured, the fallback sets are: Free/default
@@ -577,19 +577,25 @@ If loyalty is both plan-available and configured/enabled for the store,
 ```json
 {
   "is_enabled": true,
-  "program_name": "Cafe Rewards",
+  "program_name": "Store Rewards",
+  "program_type": "points",
   "stamps_required": 10,
   "reward_type": "fixed_discount",
   "reward_value": "100.00",
+  "spend_per_point": "100.00",
+  "point_value_php": "1.00",
   "qualifying_category_ids": null
 }
 ```
 
-`reward_type` is `fixed_discount` or `free_item`;
-`qualifying_category_ids` is an array of category IDs or `null`. Otherwise
-`loyalty_program` is `null`. When the loyalty module is plan-available,
-`loyalty_customers` is an array of `{id, name, phone, stamps_balance,
-lifetime_stamps}`; otherwise it is `[]`.
+`program_type` is `stamps` or `points`. For points, `spend_per_point`
+specifies the eligible peso spend needed to earn one point, and
+`point_value_php` specifies the peso discount value of one point.
+`reward_type` is `fixed_discount` or `free_item` for stamp programs;
+stamp-specific settings remain in the response for shape compatibility when
+`program_type` is `points`. `qualifying_category_ids` is an array of category
+IDs or `null`. Otherwise `loyalty_program` is `null`. When the loyalty module is plan-available,
+`loyalty_customers` includes stamp and points balances; otherwise it is `[]`.
 
 #### Active business day and shift
 

@@ -13,15 +13,15 @@ class TenantsByPlanChart extends ChartWidget
 
     protected function getData(): array
     {
-        $counts = collect(['free' => 0, 'standard' => 0, 'premium' => 0]);
+        $counts = ['free' => 0, 'standard' => 0, 'premium' => 0];
 
         Tenant::query()
             ->where('status', 'active')
             ->with('latestSubscription.plan')
             ->get()
-            ->each(function (Tenant $tenant) use ($counts): void {
+            ->each(function (Tenant $tenant) use (&$counts): void {
                 $slug = $tenant->latestSubscription?->plan?->slug;
-                if ($slug && $counts->has($slug)) {
+                if ($slug !== null && array_key_exists($slug, $counts)) {
                     $counts[$slug]++;
                 }
             });
@@ -29,7 +29,7 @@ class TenantsByPlanChart extends ChartWidget
         return [
             'datasets' => [[
                 'label' => 'Active tenants',
-                'data' => $counts->values()->all(),
+                'data' => array_values($counts),
                 'backgroundColor' => ['#0f766e', '#f59e0b', '#6366f1'],
             ]],
             'labels' => ['Free', 'Standard', 'Premium'],

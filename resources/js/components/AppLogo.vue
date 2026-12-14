@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
-
-interface Props {
-    class?: string;
-}
-
-defineProps<Props>();
 </script>
 
 <template>
-    <div class="flex aspect-square size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-        <AppLogoIcon class="size-5 fill-current text-white dark:text-black" />
-    </div>
-    <div class="ml-1 grid flex-1 text-left text-sm">
-        <span class="mb-0.5 truncate font-semibold leading-none">CA-POS</span>
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+        <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm">
+            <AppLogoIcon class="size-5" />
+        </span>
+        <span class="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+            <span class="truncate text-sm font-extrabold tracking-tight">CA-POS</span>
+            <span class="mt-0.5 truncate text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65"> Tindahan operations </span>
+        </span>
     </div>
 </template>

@@ -150,6 +150,41 @@ class SaleVoidingService
             ->where('sale_id', $sale->id)
             ->lockForUpdate()
             ->get();
+        $hasPointTransactions = $transactions->contains(fn (LoyaltyTransaction $transaction): bool => (int) $transaction->points_delta !== 0);
+        $programType = $sale->loyalty_program_type ?? ($hasPointTransactions ? 'points' : 'stamps');
+        if ($programType === 'points') {
+            $earned = (int) $transactions->where('type', 'earn')->sum('points_delta');
+            $redeemed = abs((int) $transactions->where('type', 'redeem')->sum('points_delta'));
+            $earned = $earned > 0 ? $earned : (int) $sale->loyalty_points_earned;
+            $redeemed = $redeemed > 0 ? $redeemed : (int) $sale->loyalty_points_redeemed;
+            $customer = $sale->customer_id
+                ? Customer::query()->whereKey($sale->customer_id)->lockForUpdate()->first()
+                : null;
+
+            if (! $customer) {
+                return;
+            }
+
+            $customer->forceFill([
+                'points_balance' => max(0, (int) $customer->points_balance - $earned + $redeemed),
+                'lifetime_points' => max(0, (int) $customer->lifetime_points - $earned),
+                'total_visits' => max(0, (int) $customer->total_visits - 1),
+            ])->save();
+
+            if ($earned > 0 || $redeemed > 0) {
+                LoyaltyTransaction::create([
+                    'customer_id' => $customer->id,
+                    'sale_id' => $sale->id,
+                    'type' => 'void_reversal',
+                    'stamps_delta' => 0,
+                    'points_delta' => $redeemed - $earned,
+                    'notes' => "Reverse {$earned} earned points and restore {$redeemed} redeemed points for voided sale {$sale->order_number}",
+                ]);
+            }
+
+            return;
+        }
+
         $earned = (int) $transactions->where('type', 'earn')->sum('stamps_delta');
         $redeemed = abs((int) $transactions->where('type', 'redeem')->sum('stamps_delta'));
         $earned = $earned > 0 ? $earned : (int) $sale->loyalty_stamps_earned;
@@ -174,6 +209,7 @@ class SaleVoidingService
                 'sale_id' => $sale->id,
                 'type' => 'void_reversal',
                 'stamps_delta' => $redeemed - $earned,
+                'points_delta' => 0,
                 'notes' => "Reverse {$earned} earned stamps and restore {$redeemed} redeemed stamps for voided sale {$sale->order_number}",
             ]);
         }

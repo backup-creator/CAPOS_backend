@@ -514,20 +514,52 @@ function locationAllowance(plan: ConfiguredPlan): string {
                         </p>
                     </div>
                     <div class="mt-7 grid gap-5 md:grid-cols-2">
-                        <article class="rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
+                        <article class="flex flex-col rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
                             <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Free</p>
                             <h3 class="mt-2 text-xl font-extrabold">Free Offline Download</h3>
                             <p class="mt-3 text-sm leading-6 text-[#657365]">
-                                A single-device offline POS for local sales and receipts. No Cloud sync and no web portal.
+                                Run one store on one device without an internet connection, Cloud account, or web portal.
                             </p>
+                            <ul class="mt-4 grid grow content-start gap-2 pl-5 text-sm leading-5 text-[#526354] marker:text-[#4f7454]">
+                                <li>Offline catalog, sales, receipts, and shifts</li>
+                                <li>Up to 15 active products</li>
+                                <li>CSV export and local backup/restore</li>
+                            </ul>
+                            <Link
+                                href="/downloads"
+                                class="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#153c2c] px-4 text-sm font-bold text-white transition hover:bg-[#21593f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                            >
+                                Download Free Edition
+                            </Link>
                         </article>
-                        <article class="rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
+                        <article class="flex flex-col rounded-3xl border border-[#ded6c6] bg-white p-6 sm:p-7">
                             <p class="text-xs font-black uppercase tracking-[0.14em] text-[#657365]">Standalone Pro</p>
                             <h3 class="mt-2 text-xl font-extrabold">Offline License Key</h3>
                             <p class="mt-3 text-sm leading-6 text-[#657365]">
-                                One-time CAPOS1 offline activation unlocks the full local backoffice on this device. This is a separate offline license,
-                                not a Cloud subscription or a zero-priced Cloud plan.
+                                Everything in Free, plus more tools for growing a store:
                             </p>
+                            <ul class="mt-4 grid grow content-start gap-2 pl-5 text-sm leading-5 text-[#526354] marker:text-[#4f7454]">
+                                <li>Bulk product import and no 15-product limit</li>
+                                <li>Points loyalty, historical profit, and low-stock alerts</li>
+                                <li>Custom branding, 80 mm printing, and automatic cash-drawer kick</li>
+                            </ul>
+                            <p class="mt-4 text-xs leading-5 text-[#657365]">
+                                Pro needs a one-time CAPOS1 key for your Store ID. It works offline and does not add Cloud sync or a web portal.
+                            </p>
+                            <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+                                <Link
+                                    href="/downloads"
+                                    class="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#153c2c] px-4 text-sm font-bold text-white transition hover:bg-[#21593f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                                >
+                                    Get the offline app
+                                </Link>
+                                <a
+                                    href="/#standalone-pro-license"
+                                    class="rounded py-2 text-sm font-bold text-[#526354] underline decoration-[#cfc7b8] underline-offset-4 hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                                >
+                                    How activation works
+                                </a>
+                            </div>
                         </article>
                     </div>
                 </div>
@@ -564,12 +596,14 @@ function locationAllowance(plan: ConfiguredPlan): string {
                                 Cloud mode connects supported Android and Windows POS devices to the same workspace. Synced data is available through the web Admin Portal, including online dashboards and reports.
                             </p>
                         </details>
-                        <details class="group py-5">
+                        <details id="standalone-pro-license" class="group py-5">
                             <summary class="cursor-pointer font-bold text-[#1c3025] marker:text-[#b37420] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b37420]">
                                 How do Standalone Pro offline licenses (CAPOS1) differ from Cloud subscriptions?
                             </summary>
                             <p class="mt-3 text-sm leading-6 text-[#657365]">
-                                A CAPOS1 key activates Standalone Pro features locally on a device. It is not a Cloud subscription and does not provide Cloud sync or a web portal.
+                                In the app, open Store Backoffice → License &amp; Plan, copy the Store ID, and provide it to your license issuer. Paste the
+                                CAPOS1 token you receive into the activation field. The key unlocks Pro features for that store; it is not a Cloud
+                                subscription and does not provide Cloud sync or a web portal.
                             </p>
                         </details>
                     </div>

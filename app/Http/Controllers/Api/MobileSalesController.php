@@ -387,10 +387,14 @@ class MobileSalesController extends Controller
         $customer = $sale->customer;
         $loyalty = $customer ? [
             'customer' => $customer->only(['id', 'name', 'phone']),
+            'program_type' => $sale->loyalty_program_type ?? 'stamps',
             'stamps_balance' => $sale->loyalty_balance_after ?? $customer->stamps_balance,
             'stamps_earned' => $sale->loyalty_stamps_earned ?? 0,
             'stamps_redeemed' => $sale->loyalty_stamps_redeemed ?? 0,
             'stamps_required' => $sale->loyalty_stamps_required,
+            'points_balance' => $sale->loyalty_points_balance_after ?? $customer->points_balance,
+            'points_earned' => $sale->loyalty_points_earned ?? 0,
+            'points_redeemed' => $sale->loyalty_points_redeemed ?? 0,
         ] : null;
 
         return [

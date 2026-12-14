@@ -23,18 +23,22 @@ type Product = {
 type Staff = { id: number; name: string };
 type StoreOption = { store_uuid: string; name: string };
 type LoyaltyProgram = {
-    is_enabled: boolean; program_name: string; stamps_required: number;
+    is_enabled: boolean; program_name: string; program_type?: 'stamps' | 'points'; stamps_required: number;
     reward_type: 'fixed_discount' | 'free_item'; reward_value: string | number;
+    spend_per_point?: string | number; point_value_php?: string | number;
     qualifying_category_ids: number[] | null;
 };
 type Customer = {
     id: number | null; name: string; phone: string; stamps_balance: number;
-    lifetime_stamps: number; total_visits: number; privacy_consent_at: string | null;
+    lifetime_stamps: number; points_balance?: number; lifetime_points?: number;
+    total_visits: number; privacy_consent_at: string | null;
 };
 type CustomerSnapshot = { name: string; phone: string; privacy_consent: boolean; privacy_consent_at: string };
 type LoyaltyResult = {
     customer_id: number; phone: string; stamps_balance: number; lifetime_stamps: number;
+    program_type?: 'stamps' | 'points'; points_balance?: number; lifetime_points?: number;
     total_visits: number; stamps_earned: number; stamps_redeemed: number; stamps_required?: number | null;
+    points_earned?: number; points_redeemed?: number;
 };
 type PinUser = { id: number; name: string; role: string };
 type PinCandidate = { user: PinUser; offline_verifier: { salt: string; hash: string } };
@@ -113,6 +117,7 @@ type LocalSale = {
     order_type?: OrderType | null; table_label?: string | null;
     customer_id?: number | null; customer_snapshot?: CustomerSnapshot | null;
     loyalty_redeem?: boolean; loyalty_discount_php?: number; loyalty_reward_item_uuid?: string | null;
+    loyalty_points_redeemed?: number;
     loyalty_result?: LoyaltyResult | null;
     sale_items: SaleItemPayload[];
     payments: Array<{
@@ -374,6 +379,7 @@ const seniorPwdDiscountEstimate = computed(() => {
 });
 const selectedCustomer = computed(() => state.value.customers.find((customer) => customer.phone === state.value.activeCustomerPhone) ?? null);
 const activeLoyaltyProgram = computed(() => state.value.loyaltyProgram);
+const pointsMode = computed(() => activeLoyaltyProgram.value?.program_type === 'points');
 const customerSearchResults = computed(() => {
     const term = loyaltySearch.value.trim().toLocaleLowerCase();
     if (!term) return [];
@@ -387,6 +393,19 @@ const qualifiesForLoyalty = (productId: number) => {
 const loyaltyStampsEstimate = computed(() => state.value.cart.reduce((sum, line) => (
     qualifiesForLoyalty(line.product_id) ? sum + Math.floor(line.quantity) : sum
 ), 0));
+const loyaltyPointsRedeemable = computed(() => {
+    if (!pointsMode.value || !selectedCustomer.value) return 0;
+    const pointValue = Number(activeLoyaltyProgram.value?.point_value_php ?? 1);
+    if (pointValue <= 0) return 0;
+
+    return Math.min(
+        Number(selectedCustomer.value.points_balance ?? 0),
+        Math.floor((Math.max(0, subtotal.value - discountAmount.value) + 0.000001) / pointValue),
+    );
+});
+const loyaltyPointsDiscountAvailable = computed(() => Number((
+    loyaltyPointsRedeemable.value * Number(activeLoyaltyProgram.value?.point_value_php ?? 1)
+).toFixed(2)));
 const freeItemOptions = computed(() => state.value.cart.filter((line) => (
     qualifiesForLoyalty(line.product_id)
     && line.quantity >= 1
@@ -410,13 +429,31 @@ const customizationAllowsDecimal = computed(() => {
 });
 const loyaltyDiscountAmount = computed(() => {
     if (!hasLoyalty.value || !state.value.loyaltyRedeem || !selectedCustomer.value) return 0;
+    if (pointsMode.value) {
+        return loyaltyPointsDiscountAvailable.value;
+    }
     if (activeLoyaltyProgram.value?.reward_type === 'free_item') return selectedFreeItem.value?.unit_price ?? 0;
     return Math.min(Number(activeLoyaltyProgram.value?.reward_value ?? 0), Math.max(0, subtotal.value - discountAmount.value));
 });
 const totalDiscountAmount = computed(() => discountAmount.value + loyaltyDiscountAmount.value);
 const grandTotal = computed(() => Math.max(0, subtotal.value - totalDiscountAmount.value));
+const loyaltyPointsEstimate = computed(() => {
+    const spendPerPoint = Number(activeLoyaltyProgram.value?.spend_per_point ?? 100);
+    if (spendPerPoint <= 0 || subtotal.value <= 0) return 0;
+
+    const qualifyingSubtotal = state.value.cart.reduce((sum, line) => (
+        qualifiesForLoyalty(line.product_id) ? sum + line.unit_price * line.quantity : sum
+    ), 0);
+    const discountShare = totalDiscountAmount.value * (qualifyingSubtotal / subtotal.value);
+    return Math.floor((Math.max(0, qualifyingSubtotal - discountShare) + 0.000001) / spendPerPoint);
+});
+const loyaltyPointsToRedeem = computed(() => pointsMode.value && state.value.loyaltyRedeem ? loyaltyPointsRedeemable.value : 0);
 const estimatedCustomerBalance = computed(() => {
     if (!selectedCustomer.value || !activeLoyaltyProgram.value) return 0;
+    if (pointsMode.value) {
+        return Math.max(0, Number(selectedCustomer.value.points_balance ?? 0)
+            - loyaltyPointsToRedeem.value + loyaltyPointsEstimate.value);
+    }
     return Math.max(0, selectedCustomer.value.stamps_balance
         - (state.value.loyaltyRedeem ? activeLoyaltyProgram.value.stamps_required : 0)
         + loyaltyStampsEstimate.value);
@@ -485,7 +522,9 @@ const canCheckout = computed(() => storageReady.value && !!currentShift.value &&
     && (paymentMethod.value !== 'cash' || cashShort.value === 0)
     && (!state.value.loyaltyRedeem || (
         Boolean(selectedCustomer.value)
-        && Number(selectedCustomer.value?.stamps_balance ?? 0) >= Number(activeLoyaltyProgram.value?.stamps_required ?? 0)
+        && (pointsMode.value
+            ? loyaltyPointsRedeemable.value > 0
+            : Number(selectedCustomer.value?.stamps_balance ?? 0) >= Number(activeLoyaltyProgram.value?.stamps_required ?? 0))
         && loyaltyDiscountAmount.value > 0
     )));
 
@@ -1856,6 +1895,8 @@ async function saveNewLoyaltyCustomer() {
         phone,
         stamps_balance: 0,
         lifetime_stamps: 0,
+        points_balance: 0,
+        lifetime_points: 0,
         total_visits: 0,
         privacy_consent_at: new Date().toISOString(),
     };
@@ -1896,9 +1937,11 @@ async function checkout() {
         return;
     }
     if (state.value.loyaltyRedeem && !canCheckout.value) {
-        checkoutError.value = activeLoyaltyProgram.value?.reward_type === 'free_item' && !selectedFreeItem.value
+        checkoutError.value = !pointsMode.value && activeLoyaltyProgram.value?.reward_type === 'free_item' && !selectedFreeItem.value
             ? 'Choose an eligible item in the cart for this free-item reward.'
-            : 'Select a member with enough stamps before redeeming a reward.';
+            : pointsMode.value
+                ? 'Select a member with enough points and a qualifying sale before redeeming points.'
+                : 'Select a member with enough stamps before redeeming a reward.';
         return;
     }
 
@@ -1933,7 +1976,7 @@ async function checkout() {
         item_note: line.item_note.trim() || null,
     }));
     const customer = selectedCustomer.value;
-    const redeemedStamps = state.value.loyaltyRedeem ? Number(activeLoyaltyProgram.value?.stamps_required ?? 0) : 0;
+    const redeemedStamps = !pointsMode.value && state.value.loyaltyRedeem ? Number(activeLoyaltyProgram.value?.stamps_required ?? 0) : 0;
     const customerSnapshot: CustomerSnapshot | null = customer?.id === null
         ? {
             name: customer.name,
@@ -1968,18 +2011,24 @@ async function checkout() {
         ...(customerSnapshot ? { customer_snapshot: customerSnapshot } : {}),
         loyalty_redeem: state.value.loyaltyRedeem,
         loyalty_discount_php: saleLoyaltyDiscount,
-        loyalty_reward_item_uuid: state.value.loyaltyRedeem && activeLoyaltyProgram.value?.reward_type === 'free_item'
+        loyalty_reward_item_uuid: !pointsMode.value && state.value.loyaltyRedeem && activeLoyaltyProgram.value?.reward_type === 'free_item'
             ? saleItems[rewardLineIndex]?.uuid ?? null
             : null,
+        loyalty_points_redeemed: loyaltyPointsToRedeem.value,
         loyalty_result: customer ? {
             customer_id: customer.id ?? 0,
             phone: customer.phone,
-            stamps_balance: estimatedCustomerBalance.value,
-            lifetime_stamps: customer.lifetime_stamps + loyaltyStampsEstimate.value,
+            program_type: pointsMode.value ? 'points' : 'stamps',
+            stamps_balance: pointsMode.value ? customer.stamps_balance : estimatedCustomerBalance.value,
+            lifetime_stamps: customer.lifetime_stamps + (pointsMode.value ? 0 : loyaltyStampsEstimate.value),
+            points_balance: pointsMode.value ? estimatedCustomerBalance.value : Number(customer.points_balance ?? 0),
+            lifetime_points: Number(customer.lifetime_points ?? 0) + (pointsMode.value ? loyaltyPointsEstimate.value : 0),
             total_visits: customer.total_visits + 1,
-            stamps_earned: loyaltyStampsEstimate.value,
+            stamps_earned: pointsMode.value ? 0 : loyaltyStampsEstimate.value,
             stamps_redeemed: redeemedStamps,
             stamps_required: Number(activeLoyaltyProgram.value?.stamps_required ?? 0),
+            points_earned: pointsMode.value ? loyaltyPointsEstimate.value : 0,
+            points_redeemed: loyaltyPointsToRedeem.value,
         } : null,
         sale_items: saleItems,
         payments: [{
@@ -2125,6 +2174,8 @@ async function syncNow(includePendingRecords = true) {
                         phone: loyaltyResult.phone,
                         stamps_balance: loyaltyResult.stamps_balance,
                         lifetime_stamps: loyaltyResult.lifetime_stamps,
+                        points_balance: loyaltyResult.points_balance ?? existing?.points_balance ?? 0,
+                        lifetime_points: loyaltyResult.lifetime_points ?? existing?.lifetime_points ?? 0,
                         total_visits: loyaltyResult.total_visits,
                         privacy_consent_at: existing?.privacy_consent_at ?? sale.customer_snapshot?.privacy_consent_at ?? null,
                     });
@@ -2898,15 +2949,19 @@ onBeforeUnmount(() => {
                                 </div>
                                 <button type="button" class="min-h-12 shrink-0 rounded-lg px-3 text-sm underline" @click="selectLoyaltyCustomer(null)">Change</button>
                             </div>
-                            <div class="flex items-center justify-between gap-2 text-xs">
+                            <div v-if="pointsMode" class="flex items-center justify-between gap-2 text-xs">
+                                <span class="font-semibold">{{ selectedCustomer.points_balance ?? 0 }} points</span>
+                                <span>Cart earns {{ loyaltyPointsEstimate }} · Redeem {{ loyaltyPointsRedeemable }}</span>
+                            </div>
+                            <div v-else class="flex items-center justify-between gap-2 text-xs">
                                 <span class="font-semibold">{{ selectedCustomer.stamps_balance }} / {{ activeLoyaltyProgram?.stamps_required }} stamps</span>
                                 <span>Cart earns {{ loyaltyStampsEstimate }}</span>
                             </div>
-                            <div class="h-2 overflow-hidden rounded-full bg-[var(--pos-secondary)]" role="progressbar" :aria-valuenow="selectedCustomer.stamps_balance" :aria-valuemin="0" :aria-valuemax="activeLoyaltyProgram?.stamps_required" :aria-label="`${selectedCustomer.stamps_balance} of ${activeLoyaltyProgram?.stamps_required} stamps`">
+                            <div v-if="!pointsMode" class="h-2 overflow-hidden rounded-full bg-[var(--pos-secondary)]" role="progressbar" :aria-valuenow="selectedCustomer.stamps_balance" :aria-valuemin="0" :aria-valuemax="activeLoyaltyProgram?.stamps_required" :aria-label="`${selectedCustomer.stamps_balance} of ${activeLoyaltyProgram?.stamps_required} stamps`">
                                 <div class="h-full rounded-full bg-[var(--pos-primary)] transition-all" :style="{ width: `${stampProgress}%` }"></div>
                             </div>
                             <button
-                                v-if="selectedCustomer.stamps_balance >= Number(activeLoyaltyProgram?.stamps_required ?? 0)"
+                                v-if="pointsMode ? loyaltyPointsRedeemable > 0 : selectedCustomer.stamps_balance >= Number(activeLoyaltyProgram?.stamps_required ?? 0)"
                                 type="button"
                                 class="min-h-12 w-full rounded-lg border px-3 text-sm font-semibold transition-colors"
                                 :class="state.loyaltyRedeem
@@ -2915,9 +2970,13 @@ onBeforeUnmount(() => {
                                 :aria-pressed="state.loyaltyRedeem"
                                 @click="toggleLoyaltyRedemption"
                             >
-                                {{ state.loyaltyRedeem ? 'Reward selected · Tap to remove' : `Redeem ${activeLoyaltyProgram?.program_name}` }}
+                                {{ state.loyaltyRedeem
+                                    ? 'Reward selected · Tap to remove'
+                                    : pointsMode
+                                        ? `Redeem ${loyaltyPointsRedeemable} points · ${money(loyaltyPointsDiscountAvailable)}`
+                                        : `Redeem ${activeLoyaltyProgram?.program_name}` }}
                             </button>
-                            <label v-if="state.loyaltyRedeem && activeLoyaltyProgram?.reward_type === 'free_item'" class="grid gap-1 text-sm">
+                            <label v-if="!pointsMode && state.loyaltyRedeem && activeLoyaltyProgram?.reward_type === 'free_item'" class="grid gap-1 text-sm">
                                 Free item (up to {{ money(activeLoyaltyProgram.reward_value) }})
                                 <select v-model="state.rewardItemKey" class="min-h-12 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] px-3 text-[var(--pos-text)]">
                                     <option :value="null">Choose a qualifying cart item</option>
@@ -2925,7 +2984,7 @@ onBeforeUnmount(() => {
                                 </select>
                             </label>
                             <p v-if="state.loyaltyRedeem && loyaltyDiscountAmount" class="text-xs font-medium text-[var(--pos-primary)]">Reward discount · −{{ money(loyaltyDiscountAmount) }}</p>
-                            <p v-if="state.loyaltyRedeem && activeLoyaltyProgram?.reward_type === 'free_item' && !freeItemOptions.length" class="text-xs text-rose-800">Add a qualifying item priced at or below {{ money(activeLoyaltyProgram.reward_value) }} to redeem this reward.</p>
+                            <p v-if="!pointsMode && state.loyaltyRedeem && activeLoyaltyProgram?.reward_type === 'free_item' && !freeItemOptions.length" class="text-xs text-rose-800">Add a qualifying item priced at or below {{ money(activeLoyaltyProgram.reward_value) }} to redeem this reward.</p>
                         </div>
                         <template v-else>
                             <div class="flex gap-2">
@@ -2940,7 +2999,7 @@ onBeforeUnmount(() => {
                             <div v-if="customerSearchResults.length" class="max-h-32 space-y-1 overflow-y-auto">
                                 <button v-for="customer in customerSearchResults" :key="customer.phone" type="button" class="flex min-h-12 w-full items-center justify-between rounded-lg border border-[var(--pos-border)] bg-[var(--pos-surface)] px-3 text-left text-sm text-[var(--pos-text)] hover:bg-[var(--pos-secondary)]" @click="selectLoyaltyCustomer(customer)">
                                     <span class="truncate">{{ customer.name }} · {{ customer.phone }}</span>
-                                    <span class="shrink-0 text-xs">{{ customer.stamps_balance }} stamps</span>
+                                    <span class="shrink-0 text-xs">{{ pointsMode ? `${customer.points_balance ?? 0} points` : `${customer.stamps_balance} stamps` }}</span>
                                 </button>
                             </div>
                             <p v-if="loyaltySearch.trim() && !customerSearchResults.length" class="text-xs text-muted-foreground">No matching member saved on this device. Use “New member” to register them.</p>
@@ -3130,7 +3189,7 @@ onBeforeUnmount(() => {
                         <label class="grid gap-1 text-sm font-medium">Mobile number
                             <input v-model="newCustomerPhone" required type="tel" inputmode="numeric" pattern="09[0-9]{9}" maxlength="11" autocomplete="tel-national" placeholder="09XXXXXXXXX" class="min-h-12 w-full min-w-0 rounded-lg border border-[var(--pos-border)] bg-[var(--pos-bg)] px-3 text-[var(--pos-text)]">
                         </label>
-                        <p class="text-xs text-[var(--pos-muted)]">Name and mobile number are used to maintain this store’s digital stamp balance.</p>
+                        <p class="text-xs text-[var(--pos-muted)]">Name and mobile number are used to maintain this store’s loyalty balance.</p>
                         <label class="flex min-h-12 items-start gap-2 text-sm">
                             <input v-model="newCustomerConsent" required type="checkbox" class="mt-0.5 size-4">
                             <span>The customer agrees to have these details recorded for the loyalty program.</span>

@@ -54,7 +54,7 @@ class StoreArchetypes
             ...collect(self::presets())
                 ->mapWithKeys(fn (array $preset, string $key): array => [$key => $preset['label']])
                 ->all(),
-            'loyalty' => 'Cafe Loyalty',
+            'loyalty' => 'Loyalty Program',
         ];
     }
 

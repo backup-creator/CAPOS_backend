@@ -14,7 +14,7 @@ const page = usePage<{ auth: { user: { role: string } } }>();
 type SidebarSection = { title: string; items: Array<NavItem & { icon: LucideIcon }> };
 
 const businessItems: Array<NavItem & { icon: LucideIcon }> = [
-    { title: 'Cafe Loyalty', href: '/loyalty', icon: Award },
+    { title: 'Loyalty Program', href: '/loyalty', icon: Award },
     { title: 'Cloud HQ Reports', href: '/reports', icon: FileBarChart },
     { title: 'Business Settings', href: '/store-settings', icon: Settings },
     { title: 'Team & Access', href: '/users', icon: Users },
@@ -86,7 +86,7 @@ const footerNavItems: NavItem[] = [];
 </script>
 
 <template>
-    <Sidebar collapsible="icon" variant="inset" class="border-r border-sidebar-border/70">
+    <Sidebar collapsible="icon" variant="inset" class="border-r border-sidebar-border/70 bg-sidebar-background">
         <SidebarHeader class="border-b border-sidebar-border/70 px-3 py-3">
             <SidebarMenu>
                 <SidebarMenuItem>
@@ -117,7 +117,7 @@ const footerNavItems: NavItem[] = [];
                         as-child
                         :is-active="page.url.split(/[?#]/, 1)[0] === '/billing'"
                         tooltip="Plan & Billing"
-                        class="h-10 rounded-lg px-3 text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-primary/10 data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-sm"
+                        class="relative h-10 rounded-lg border-l-2 border-transparent px-3 text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:border-sidebar-primary data-[active=true]:bg-sidebar-primary/10 data-[active=true]:font-semibold data-[active=true]:text-sidebar-primary data-[active=true]:shadow-sm"
                     >
                         <Link href="/billing" :aria-current="page.url.split(/[?#]/, 1)[0] === '/billing' ? 'page' : undefined">
                             <WalletCards class="size-4" />

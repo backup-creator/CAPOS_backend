@@ -111,7 +111,10 @@ class SyncController extends Controller
                 ? Customer::query()
                     ->when($since, fn (Builder $query) => $query->where('updated_at', '>=', $since))
                     ->orderBy('name')
-                    ->get(['id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits', 'privacy_consent_at'])
+                    ->get([
+                        'id', 'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance',
+                        'lifetime_points', 'total_visits', 'privacy_consent_at',
+                    ])
                 : [],
             'staff' => User::where('is_active', true)
                 ->where(fn ($query) => $query
@@ -332,12 +335,17 @@ class SyncController extends Controller
                         $loyaltyResults[$uuid] = [
                             'customer_id' => $customer->id,
                             'phone' => $customer->phone,
+                            'program_type' => $sale->loyalty_program_type ?? 'stamps',
                             'stamps_balance' => $sale->loyalty_balance_after ?? $customer->stamps_balance,
                             'lifetime_stamps' => $customer->lifetime_stamps,
+                            'points_balance' => $sale->loyalty_points_balance_after ?? $customer->points_balance,
+                            'lifetime_points' => $customer->lifetime_points,
                             'total_visits' => $customer->total_visits,
                             'stamps_earned' => $sale->loyalty_stamps_earned ?? (int) $transactions->where('type', 'earn')->sum('stamps_delta'),
                             'stamps_redeemed' => $sale->loyalty_stamps_redeemed ?? abs((int) $transactions->where('type', 'redeem')->sum('stamps_delta')),
                             'stamps_required' => $sale->loyalty_stamps_required,
+                            'points_earned' => $sale->loyalty_points_earned ?? (int) $transactions->where('type', 'earn')->sum('points_delta'),
+                            'points_redeemed' => $sale->loyalty_points_redeemed ?? abs((int) $transactions->where('type', 'redeem')->sum('points_delta')),
                         ];
                     }
                 }
@@ -692,6 +700,7 @@ class SyncController extends Controller
             'customer_snapshot.privacy_consent_at' => ['nullable', 'date'],
             'loyalty_redeem' => ['sometimes', 'boolean'],
             'loyalty_discount_php' => ['nullable', 'numeric', 'min:0'],
+            'loyalty_points_redeemed' => ['sometimes', 'integer', 'min:0'],
             'loyalty_reward_item_uuid' => ['nullable', 'uuid'],
             'void_reason' => ['required_if:status,voided', 'nullable', 'string', 'max:1000'],
             'manager_pin' => ['required_if:status,voided', 'nullable', 'digits_between:4,6'],

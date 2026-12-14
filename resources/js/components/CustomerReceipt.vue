@@ -27,10 +27,14 @@ type ReceiptPayment = {
 
 type LoyaltyReceipt = {
     customer?: { name?: string; phone?: string } | null;
+    program_type?: 'stamps' | 'points';
     stamps_balance?: number | null;
     stamps_earned?: number | null;
     stamps_redeemed?: number | null;
     stamps_required?: number | null;
+    points_balance?: number | null;
+    points_earned?: number | null;
+    points_redeemed?: number | null;
 };
 
 type ReceiptSale = {
@@ -233,9 +237,16 @@ const paymentLabel = (method: string) => ({
 
         <section v-if="loyalty" class="receipt-loyalty">
             <strong>{{ loyaltyCustomer?.name || loyalty.customer?.name || sale.customer_snapshot?.name || 'Loyalty member' }}</strong>
-            <span>Stamp Card · {{ loyalty.stamps_balance ?? 0 }}<template v-if="stampRequirement"> / {{ stampRequirement }}</template> stamps</span>
-            <span v-if="Number(loyalty.stamps_redeemed ?? 0) > 0">Reward Redeemed!</span>
-            <span v-if="Number(loyalty.stamps_earned ?? 0) > 0">{{ loyalty.stamps_earned }} stamp{{ Number(loyalty.stamps_earned) === 1 ? '' : 's' }} earned</span>
+            <template v-if="loyalty.program_type === 'points'">
+                <span>Points balance · {{ loyalty.points_balance ?? 0 }}</span>
+                <span v-if="Number(loyalty.points_redeemed ?? 0) > 0">{{ loyalty.points_redeemed }} points redeemed as discount</span>
+                <span v-if="Number(loyalty.points_earned ?? 0) > 0">{{ loyalty.points_earned }} points earned</span>
+            </template>
+            <template v-else>
+                <span>Stamp Card · {{ loyalty.stamps_balance ?? 0 }}<template v-if="stampRequirement"> / {{ stampRequirement }}</template> stamps</span>
+                <span v-if="Number(loyalty.stamps_redeemed ?? 0) > 0">Reward Redeemed!</span>
+                <span v-if="Number(loyalty.stamps_earned ?? 0) > 0">{{ loyalty.stamps_earned }} stamp{{ Number(loyalty.stamps_earned) === 1 ? '' : 's' }} earned</span>
+            </template>
         </section>
 
         <footer class="receipt-center receipt-footer">

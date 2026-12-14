@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Filament\Pages\PlatformDashboard;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Tenant;
@@ -54,7 +55,7 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerate();
 
         if ($user->role === 'platform_admin') {
-            return redirect()->intended(route('platform.dashboard', absolute: false));
+            return redirect()->to(PlatformDashboard::getUrl(isAbsolute: false, panel: 'admin'));
         }
 
         if ($user->role === 'tenant_user') {

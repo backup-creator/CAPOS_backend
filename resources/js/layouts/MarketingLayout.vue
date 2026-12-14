@@ -3,9 +3,10 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { Menu, Store, X } from 'lucide-vue-next';
 import { computed, nextTick, ref, watch } from 'vue';
 
-const page = usePage<{ auth: { user: { role?: string } | null } }>();
-const isAuthenticated = computed(() => page.props.auth.user !== null);
-const dashboardHref = computed(() => (page.props.auth.user?.role === 'platform_admin' ? '/platform' : '/dashboard'));
+const page = usePage<{ auth?: { user: { role?: string } | null } }>();
+const user = computed(() => page.props.auth?.user ?? null);
+const isAuthenticated = computed(() => user.value !== null);
+const dashboardHref = computed(() => (user.value?.role === 'platform_admin' ? '/admin/dashboard' : '/dashboard'));
 const mobileMenuOpen = ref(false);
 const mobileMenuToggle = ref<HTMLButtonElement | null>(null);
 const mobileMenuFirstLink = ref<HTMLAnchorElement | null>(null);
@@ -79,6 +80,11 @@ function closeMobileMenu(restoreFocus = false): void {
                         >Standalone</a
                     >
                     <a
+                        href="/downloads"
+                        class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
+                        >Downloads</a
+                    >
+                    <a
                         href="/#faq"
                         class="rounded py-2 transition hover:text-[#153c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b37420]"
                         >FAQ</a
@@ -146,6 +152,13 @@ function closeMobileMenu(restoreFocus = false): void {
                         Features
                     </a>
                     <a
+                        href="/downloads"
+                        class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
+                        @click="closeMobileMenu()"
+                    >
+                        Downloads
+                    </a>
+                    <a
                         href="/#how-it-works"
                         class="rounded-lg px-3 py-3 text-sm font-semibold text-[#526354] hover:bg-[#f7f2e8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b37420]"
                         @click="closeMobileMenu()"
@@ -197,6 +210,7 @@ function closeMobileMenu(restoreFocus = false): void {
             <div class="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-7 text-sm text-[#657365] sm:flex-row sm:items-center sm:justify-between">
                 <span>© {{ new Date().getFullYear() }} CA-POS · Made for Philippine stores, built for real shifts.</span>
                 <div class="flex gap-5 font-semibold">
+                    <Link href="/downloads" class="hover:text-[#153c2c]">Downloads</Link>
                     <Link href="/legal/terms" class="hover:text-[#153c2c]">Terms</Link
                     ><Link href="/legal/privacy" class="hover:text-[#153c2c]">Privacy</Link>
                 </div>

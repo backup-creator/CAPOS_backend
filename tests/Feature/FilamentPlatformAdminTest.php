@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\Plans\Pages\ManagePlans;
 use App\Filament\Resources\Subscriptions\Pages\ManageSubscriptions;
 use App\Filament\Resources\Tenants\Pages\ManageTenants;
+use App\Filament\Widgets\TenantsByPlanChart;
 use App\Models\Plan;
 use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
@@ -40,11 +41,35 @@ class FilamentPlatformAdminTest extends TestCase
 
         $this->actingAs($admin)
             ->get('/admin')
-            ->assertOk();
+            ->assertRedirect('/admin/dashboard');
 
-        foreach (['tenants', 'plans', 'subscriptions', 'invoices', 'users'] as $resource) {
+        $this->get('/admin/dashboard')->assertOk();
+
+        foreach (['tenants', 'plans', 'subscriptions', 'invoices', 'users', 'download-releases'] as $resource) {
             $this->get('/admin/'.$resource)->assertOk();
         }
+    }
+
+    public function test_platform_admin_login_redirects_to_the_filament_dashboard(): void
+    {
+        $this->withSession(['url.intended' => '/dashboard'])
+            ->post('/login', [
+                'email' => 'platform.admin@posdemo.test',
+                'password' => 'DemoPass123!',
+            ])->assertRedirect('/admin/dashboard');
+    }
+
+    public function test_tenants_by_plan_chart_renders_for_platform_admin(): void
+    {
+        $admin = User::withoutGlobalScopes([TenantScope::class])
+            ->where('email', 'platform.admin@posdemo.test')
+            ->firstOrFail();
+
+        $this->actingAs($admin);
+
+        Livewire::test(TenantsByPlanChart::class)
+            ->assertOk()
+            ->assertSee('Active tenants by plan');
     }
 
     public function test_tenant_admins_and_cashiers_are_forbidden_from_the_platform_panel(): void
@@ -53,6 +78,7 @@ class FilamentPlatformAdminTest extends TestCase
             $user = User::withoutGlobalScopes([TenantScope::class])->where('email', $email)->firstOrFail();
 
             $this->actingAs($user)->get('/admin')->assertForbidden();
+            $this->actingAs($user)->get('/admin/download-releases')->assertForbidden();
         }
     }
 

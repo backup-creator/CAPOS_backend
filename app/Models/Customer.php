@@ -14,7 +14,8 @@ class Customer extends Model
     use BelongsToTenant, HasFactory;
 
     protected $fillable = [
-        'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'total_visits', 'privacy_consent_at',
+        'name', 'phone', 'stamps_balance', 'lifetime_stamps', 'points_balance', 'lifetime_points',
+        'total_visits', 'privacy_consent_at',
     ];
 
     protected function casts(): array
@@ -22,6 +23,8 @@ class Customer extends Model
         return [
             'stamps_balance' => 'integer',
             'lifetime_stamps' => 'integer',
+            'points_balance' => 'integer',
+            'lifetime_points' => 'integer',
             'total_visits' => 'integer',
             'privacy_consent_at' => 'datetime',
         ];
