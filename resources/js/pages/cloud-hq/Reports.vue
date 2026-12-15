@@ -297,7 +297,7 @@ watch([dateFrom, dateTo, reportScope], loadSummary, { immediate: true });
                     <article class="rounded-xl border bg-card p-5"><p class="text-sm text-muted-foreground">Net Sales</p><p class="mt-2 text-2xl font-bold tabular-nums">{{ money(summary.net_sales_centavos) }}</p><p class="mt-2 text-xs text-muted-foreground">Completed {{ money(summary.completed_sales_centavos) }} · Refunded {{ money(summary.refunds_centavos) }}</p></article>
                     <article class="rounded-xl border bg-card p-5"><p class="text-sm text-muted-foreground">Voided Sales</p><p class="mt-2 text-2xl font-bold tabular-nums">{{ summary.voided_sales_count }}</p><p class="mt-2 text-xs text-muted-foreground">Audit total {{ money(summary.voided_sales_total_cents) }}</p></article>
                     <article class="rounded-xl border bg-card p-5"><p class="text-sm text-muted-foreground">Physical Drawer</p><p class="mt-2 text-2xl font-bold tabular-nums">{{ money(summary.physical_drawer.expected_cash_cents) }}</p><p class="mt-2 text-xs text-muted-foreground">Expected cash only</p></article>
-                    <article class="rounded-xl border bg-card p-5"><p class="text-sm text-muted-foreground">Estimated Ginansya</p><p class="mt-2 text-2xl font-bold tabular-nums">{{ money(summary.ginansya.estimated_profit_centavos) }}</p><p class="mt-2 text-xs text-muted-foreground">Historical cost snapshot</p></article>
+                    <article class="rounded-xl border bg-card p-5"><p class="text-sm text-muted-foreground">Estimated Profit</p><p class="mt-2 text-2xl font-bold tabular-nums">{{ money(summary.ginansya.estimated_profit_centavos) }}</p><p class="mt-2 text-xs text-muted-foreground">Historical cost snapshot</p></article>
                 </section>
 
                 <p v-if="summary.accountant_review_required" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" role="alert">Accountant review required: PERCENTAGE_TAX sales exist in this result set.</p>
@@ -319,7 +319,7 @@ watch([dateFrom, dateTo, reportScope], loadSummary, { immediate: true });
 
                 <section class="grid gap-4 lg:grid-cols-2">
                     <article class="rounded-xl border bg-card p-5">
-                        <h2 class="font-semibold">Ginansya</h2>
+                        <h2 class="font-semibold">Profit</h2>
                         <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
                             <div><dt class="text-muted-foreground">Tracked Net Revenue</dt><dd class="font-semibold">{{ money(summary.ginansya.tracked_net_revenue_centavos) }}</dd></div>
                             <div><dt class="text-muted-foreground">COGS</dt><dd class="font-semibold">{{ money(summary.ginansya.tracked_cogs_centavos) }}</dd></div>
